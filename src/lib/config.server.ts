@@ -46,3 +46,34 @@ export function getSheetsConfig() {
     },
   };
 }
+
+/**
+ * Fonte de dados ativa do dashboard:
+ *   - "sheets" (padrão): Google Sheets alimentado pelo Stract.io
+ *   - "meta": Meta Marketing API direto na fonte
+ */
+export function getDataSource(): "sheets" | "meta" {
+  return process.env.DATA_SOURCE === "meta" ? "meta" : "sheets";
+}
+
+/**
+ * Credenciais da Meta Marketing API. O token é de system user (não expira,
+ * escopo ads_read) — configurado no .env local e nas variáveis do EasyPanel
+ * em produção. Nunca usar prefixo VITE_ aqui: isso vazaria o token pro browser.
+ */
+export function getMetaConfig() {
+  const accessToken = process.env.META_ACCESS_TOKEN;
+  const adAccountId = process.env.META_AD_ACCOUNT_ID;
+  if (!accessToken || !adAccountId) {
+    throw new Error(
+      "Meta Marketing API não configurada: defina META_ACCESS_TOKEN e META_AD_ACCOUNT_ID.",
+    );
+  }
+  return {
+    accessToken,
+    adAccountId,
+    apiVersion: process.env.META_API_VERSION ?? "v23.0",
+    /** Data inicial da busca. Sem isso o Meta devolve só os últimos ~30 dias. */
+    since: process.env.META_SINCE ?? "2026-01-01",
+  };
+}
