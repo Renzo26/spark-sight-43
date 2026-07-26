@@ -7,6 +7,22 @@ services:
       HOST: "0.0.0.0"
       PORT: "3000"
       NODE_ENV: production
+      # As variáveis abaixo vêm do painel do EasyPanel (Variáveis de Ambiente).
+      # Sem repassá-las aqui explicitamente elas NÃO chegam ao container —
+      # o Compose só injeta o que está declarado neste bloco.
+      #
+      # Fonte de dados: "meta" (Marketing API) ou "sheets" (Stract/Google Sheets)
+      DATA_SOURCE: ${DATA_SOURCE:-sheets}
+      # Meta Marketing API — obrigatórias quando DATA_SOURCE=meta
+      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
+      META_AD_ACCOUNT_ID: ${META_AD_ACCOUNT_ID:-}
+      META_API_VERSION: ${META_API_VERSION:-}
+      META_SINCE: ${META_SINCE:-}
+      # Google Sheets — opcionais (há defaults em src/lib/config.server.ts)
+      SHEETS_SPREADSHEET_ID: ${SHEETS_SPREADSHEET_ID:-}
+      SHEETS_GID_VENDAS: ${SHEETS_GID_VENDAS:-}
+      SHEETS_GID_ENGAJAMENTO: ${SHEETS_GID_ENGAJAMENTO:-}
+      SHEETS_GID_RECONHECIMENTO: ${SHEETS_GID_RECONHECIMENTO:-}
     restart: unless-stopped
     networks:
       easypanel:

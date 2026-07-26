@@ -16,6 +16,16 @@ import process from "node:process";
 //     and server (analytics IDs, public URLs). Define in .env with the
 //     VITE_ prefix. Never put secrets here — they ship to the browser.
 
+/**
+ * Lê uma env tratando string vazia como ausente. Painéis de deploy (EasyPanel,
+ * Docker Compose com `${VAR:-}`) entregam "" quando a variável não foi
+ * preenchida — e `??` não substitui "" porque string vazia não é nullish.
+ */
+function env(name: string): string | undefined {
+  const raw = process.env[name];
+  return raw && raw.trim() !== "" ? raw.trim() : undefined;
+}
+
 export function getServerConfig() {
   return {
     nodeEnv: process.env.NODE_ENV,
@@ -37,12 +47,11 @@ export function getServerConfig() {
  */
 export function getSheetsConfig() {
   return {
-    spreadsheetId:
-      process.env.SHEETS_SPREADSHEET_ID ?? "1lm-JkDC1BEFYcVwKOnTFGlE9n3AJX8_FVkMGdfsUyU8",
+    spreadsheetId: env("SHEETS_SPREADSHEET_ID") ?? "1lm-JkDC1BEFYcVwKOnTFGlE9n3AJX8_FVkMGdfsUyU8",
     gids: {
-      vendas: process.env.SHEETS_GID_VENDAS ?? "1740879822",
-      engajamento: process.env.SHEETS_GID_ENGAJAMENTO ?? "1531908467",
-      reconhecimento: process.env.SHEETS_GID_RECONHECIMENTO ?? "987627349",
+      vendas: env("SHEETS_GID_VENDAS") ?? "1740879822",
+      engajamento: env("SHEETS_GID_ENGAJAMENTO") ?? "1531908467",
+      reconhecimento: env("SHEETS_GID_RECONHECIMENTO") ?? "987627349",
     },
   };
 }
@@ -53,7 +62,7 @@ export function getSheetsConfig() {
  *   - "meta": Meta Marketing API direto na fonte
  */
 export function getDataSource(): "sheets" | "meta" {
-  return process.env.DATA_SOURCE === "meta" ? "meta" : "sheets";
+  return env("DATA_SOURCE")?.toLowerCase() === "meta" ? "meta" : "sheets";
 }
 
 /**
@@ -62,18 +71,24 @@ export function getDataSource(): "sheets" | "meta" {
  * em produção. Nunca usar prefixo VITE_ aqui: isso vazaria o token pro browser.
  */
 export function getMetaConfig() {
-  const accessToken = process.env.META_ACCESS_TOKEN;
-  const adAccountId = process.env.META_AD_ACCOUNT_ID;
-  if (!accessToken || !adAccountId) {
+  const accessToken = env("META_ACCESS_TOKEN");
+  // Aceita tanto "act_123..." quanto só o número — a URL monta o prefixo.
+  const adAccountId = env("META_AD_ACCOUNT_ID")?.replace(/^act_/, "");
+  const faltando = [
+    !accessToken && "META_ACCESS_TOKEN",
+    !adAccountId && "META_AD_ACCOUNT_ID",
+  ].filter(Boolean);
+  if (faltando.length > 0) {
     throw new Error(
-      "Meta Marketing API não configurada: defina META_ACCESS_TOKEN e META_AD_ACCOUNT_ID.",
+      `Meta Marketing API não configurada: defina ${faltando.join(" e ")}. ` +
+        `Com DATA_SOURCE=meta essas variáveis são obrigatórias (ver .env.example).`,
     );
   }
   return {
-    accessToken,
-    adAccountId,
-    apiVersion: process.env.META_API_VERSION ?? "v23.0",
+    accessToken: accessToken as string,
+    adAccountId: adAccountId as string,
+    apiVersion: env("META_API_VERSION") ?? "v23.0",
     /** Data inicial da busca. Sem isso o Meta devolve só os últimos ~30 dias. */
-    since: process.env.META_SINCE ?? "2026-01-01",
+    since: env("META_SINCE") ?? "2026-01-01",
   };
 }
