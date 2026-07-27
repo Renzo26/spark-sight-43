@@ -28,19 +28,17 @@ import { KpiCard } from "@/components/KpiCard";
 import { ChartCard } from "@/components/ChartCard";
 import { FunnelChart } from "@/components/FunnelChart";
 import { MetasChart } from "@/components/MetasChart";
-import { DataTable, type DataTableColumn } from "@/components/DataTable";
+import { StatGroup, StatTile } from "@/components/StatTile";
 import {
-  aggCriativos,
   applyFilters,
   computeKpis,
   fmtBRL,
   fmtInt,
   fmtNum,
   fmtPct,
-  metricLabel,
+  metricDesc,
   serieTemporal,
 } from "@/utils/metrics";
-import type { CriativoAgg } from "@/utils/metrics";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -91,15 +89,6 @@ function VisaoGeral() {
     [data, filtered, filters],
   );
   const serie = useMemo(() => (filtered ? serieTemporal(filtered) : []), [filtered]);
-  const criativos = useMemo(
-    () =>
-      data
-        ? aggCriativos(data.fbCriativos, filters)
-            .sort((a, b) => b.leads - a.leads)
-            .slice(0, 6)
-        : [],
-    [data, filters],
-  );
 
   if (isError) {
     return (
@@ -133,23 +122,30 @@ function VisaoGeral() {
     { label: "Compras", value: kpis.compras ?? 0 },
   ];
 
-  const colsCriativos: DataTableColumn<CriativoAgg>[] = [
+  const t = tooltipStyle();
+
+  // Custos ordenados pela jornada do funil (impressão → clique → sessão →
+  // lead → carrinho → checkout → compra), para que a leitura acompanhe onde
+  // o custo cresce a cada etapa.
+  const custos = [
+    { label: "CPM", value: fmtBRL(kpis.cpm), color: "coral" as const },
+    { label: "CPC", value: fmtBRL(kpis.cpc), color: "lilac" as const },
+    { label: "Custo por Sessão", value: fmtBRL(kpis.custoPorSessao), color: "mint" as const },
+    { label: "CPL", value: fmtBRL(kpis.cpl), color: "blue" as const },
     {
-      key: "criativo",
-      label: "Criativo",
-      render: (r) => <span className="font-medium text-foreground">{r.criativo}</span>,
+      label: "Custo por Carrinho",
+      value: fmtBRL(kpis.custoPorAddToCart),
+      color: "yellow" as const,
     },
-    { key: "leads", label: "Leads", align: "right", render: (r) => fmtInt(r.leads) },
-    {
-      key: "cpl",
-      label: "CPL",
-      align: "right",
-      render: (r) => fmtBRL(r.cpl ?? undefined),
-      sortValue: (r) => r.cpl,
-    },
+    { label: "Custo por Checkout", value: fmtBRL(kpis.custoPorCheckout), color: "coral" as const },
+    { label: "CPA", value: fmtBRL(kpis.cpa), color: "mint" as const },
   ];
 
-  const t = tooltipStyle();
+  const taxas = [
+    { label: "CTR", value: fmtPct(kpis.ctr), color: "lilac" as const },
+    { label: "Connect Rate", value: fmtPct(kpis.connectRate), color: "mint" as const },
+    { label: "Frequência", value: fmtNum(kpis.frequencia), color: "coral" as const },
+  ];
 
   return (
     <div className="space-y-6">
@@ -183,7 +179,7 @@ function VisaoGeral() {
         <KpiCard
           title="Leads"
           value={fmtInt(kpis.leads)}
-          hint={`CPL (Custo por Lead) ${fmtBRL(kpis.cpl)}`}
+          hint={`CPL ${fmtBRL(kpis.cpl)}`}
           icon={UserPlus}
           accent="lilac"
           series={sparkLeads}
@@ -192,7 +188,7 @@ function VisaoGeral() {
         <KpiCard
           title="Cliques"
           value={fmtInt(kpis.cliques)}
-          hint={`CTR (Taxa de Cliques) ${fmtPct(kpis.ctr)}`}
+          hint={`CTR ${fmtPct(kpis.ctr)}`}
           icon={MousePointerClick}
           accent="blue"
           series={sparkCli}
@@ -211,7 +207,7 @@ function VisaoGeral() {
         <KpiCard
           title="Impressões"
           value={fmtInt(kpis.impressoes)}
-          hint={`CPM (Custo por Mil) ${fmtBRL(kpis.cpm)}`}
+          hint={`CPM ${fmtBRL(kpis.cpm)}`}
           icon={Eye}
           accent="yellow"
           series={sparkImp}
@@ -219,43 +215,56 @@ function VisaoGeral() {
         />
       </div>
 
-      {/* Linha principal: 3 colunas */}
+      {/* Métricas derivadas: taxas e custos, agrupadas por natureza */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <StatGroup
+          title="Taxas de Conversão"
+          subtitle="Eficiência entre etapas"
+          className="lg:col-span-4"
+        >
+          <div className="grid grid-cols-3 gap-3">
+            {taxas.map((m) => (
+              <StatTile
+                key={m.label}
+                label={m.label}
+                desc={metricDesc(m.label)}
+                value={m.value}
+                color={m.color}
+              />
+            ))}
+          </div>
+        </StatGroup>
+
+        <StatGroup
+          title="Custos por Etapa do Funil"
+          subtitle="Do impacto à compra — quanto custa avançar cada etapa"
+          className="lg:col-span-8"
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
+            {custos.map((m) => (
+              <StatTile
+                key={m.label}
+                label={m.label}
+                desc={metricDesc(m.label)}
+                value={m.value}
+                color={m.color}
+              />
+            ))}
+          </div>
+        </StatGroup>
+      </div>
+
+      {/* Linha principal: funil + séries temporais */}
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Esquerda — Funil */}
         <div className="lg:col-span-4 space-y-4">
           <ChartCard title="Funil de Tráfego" subtitle="Volume e conversão entre etapas">
             <FunnelChart stages={funilStages} />
           </ChartCard>
-
-          <div className="grid grid-cols-2 gap-3">
-            <MiniStat label={metricLabel("CTR")} value={fmtPct(kpis.ctr)} color="lilac" />
-            <MiniStat
-              label={metricLabel("Frequência")}
-              value={fmtNum(kpis.frequencia)}
-              color="coral"
-            />
-            <MiniStat
-              label={metricLabel("Connect Rate")}
-              value={fmtPct(kpis.connectRate)}
-              color="mint"
-            />
-            <MiniStat label={metricLabel("CPL")} value={fmtBRL(kpis.cpl)} color="blue" />
-          </div>
         </div>
 
-        {/* Centro — Custos + Série principal */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <MiniStat label={metricLabel("CPL")} value={fmtBRL(kpis.cpl)} color="blue" />
-            <MiniStat label={metricLabel("CPC")} value={fmtBRL(kpis.cpc)} color="lilac" />
-            <MiniStat label={metricLabel("CPM")} value={fmtBRL(kpis.cpm)} color="coral" />
-            <MiniStat
-              label={metricLabel("Custo / Sessão")}
-              value={fmtBRL(kpis.custoPorSessao)}
-              color="mint"
-            />
-          </div>
-
+        {/* Direita — Séries temporais */}
+        <div className="lg:col-span-8 space-y-4">
           <ChartCard title="Investimento × Leads por dia" subtitle="Série temporal com eixo duplo">
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
@@ -345,17 +354,6 @@ function VisaoGeral() {
             </div>
           </ChartCard>
         </div>
-
-        {/* Direita — Melhores Criativos (tabela) */}
-        <div className="lg:col-span-3 space-y-4">
-          <ChartCard title="Melhores Criativos" subtitle="Top 6 por leads">
-            <DataTable
-              columns={colsCriativos}
-              rows={criativos}
-              initialSort={{ key: "leads", dir: "desc" }}
-            />
-          </ChartCard>
-        </div>
       </div>
 
       {/* Metas do lançamento — realizado × Ideal × Máximo */}
@@ -365,33 +363,6 @@ function VisaoGeral() {
       >
         <MetasChart metas={data.metas} />
       </ChartCard>
-    </div>
-  );
-}
-
-function MiniStat({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: string;
-  color: "blue" | "mint" | "lilac" | "coral" | "yellow";
-}) {
-  const map: Record<typeof color, string> = {
-    blue: "var(--chart-blue)",
-    mint: "var(--chart-mint)",
-    lilac: "var(--chart-lilac)",
-    coral: "var(--chart-coral)",
-    yellow: "var(--chart-yellow)",
-  };
-  return (
-    <div className="rounded-xl bg-card border border-border p-3">
-      <div className="flex items-center gap-2">
-        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: map[color] }} />
-        <span className="text-[10px] text-muted-foreground font-medium leading-tight">{label}</span>
-      </div>
-      <div className="mt-1 text-lg font-bold text-foreground tabular-nums">{value}</div>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import type {
   FaseRow,
   ISODate,
   MetaRow,
+  ObjetivoCampanha,
   PublicoQFRow,
   PublicoRow,
   SheetsData,
@@ -34,6 +35,8 @@ export interface NormRow {
   objetivo: string;
   conjunto: string;
   anuncio: string;
+  /** ID do anúncio no Meta (ausente na planilha, que não exporta o id). */
+  adId?: string;
   investimento: number;
   impressoes: number;
   alcance: number;
@@ -48,6 +51,12 @@ export interface NormRow {
   initiateCheckout: number;
   purchase: number;
   faturamento: number;
+  /** Reproduções até o ThruPlay — relevante em campanhas de engajamento. */
+  thruPlays: number;
+  /** Engajamentos com a página (`page_engagement`). */
+  pageEngagement: number;
+  /** URL do thumbnail do criativo, quando a fonte expõe. */
+  previewUrl?: string;
   /** true quando a linha tem dados de funil de conversão disponíveis. */
   temFunil: boolean;
   /** true quando a linha tem dado de sessão (Landing Page View) disponível.
@@ -65,6 +74,24 @@ const FASE_POR_OBJETIVO: Record<string, FaseFunil> = {
   OUTCOME_ENGAGEMENT: "Aquecimento",
   OUTCOME_SALES: "Carrinho",
 };
+
+/**
+ * Objetivo bruto do Meta → categoria usada no ranking de criativos.
+ * Objetivos fora dos três grupos (tráfego, leads, app...) caem em "outro" e
+ * não aparecem nos rankings por objetivo.
+ */
+export function objetivoNormalizado(objetivo: string): ObjetivoCampanha {
+  switch (objetivo) {
+    case "OUTCOME_SALES":
+      return "vendas";
+    case "OUTCOME_AWARENESS":
+      return "alcance";
+    case "OUTCOME_ENGAGEMENT":
+      return "engajamento";
+    default:
+      return "outro";
+  }
+}
 
 /** Temperatura do público inferida pelo nome da campanha/conjunto. */
 function temperatura(campanha: string): "Quente" | "Frio" {
@@ -126,17 +153,47 @@ export function build(norm: NormRow[]): SheetsData {
   }
   const facebookAds = Array.from(fbMap.values());
 
-  // Criativos por (dia, anúncio)
+  // Criativos por (dia, anúncio). Carrega o objetivo e o funil completo — o
+  // ranking de criativos é quebrado por objetivo, e cada um mostra um conjunto
+  // diferente de métricas.
   const crMap = new Map<string, CriativoRow>();
   for (const r of norm) {
     const k = `${r.data}::${r.anuncio}`;
     const cur =
-      crMap.get(k) ?? ({ data: r.data, criativo: r.anuncio, ...emptyAcc() } as CriativoRow);
+      crMap.get(k) ??
+      ({
+        data: r.data,
+        criativo: r.anuncio,
+        adId: r.adId,
+        objetivo: objetivoNormalizado(r.objetivo),
+        investimento: 0,
+        impressoes: 0,
+        alcance: 0,
+        cliques: 0,
+        linkClicks: 0,
+        leads: 0,
+        pageView: 0,
+        addToCart: 0,
+        initiateCheckout: 0,
+        purchase: 0,
+        thruPlays: 0,
+        pageEngagement: 0,
+        previewUrl: r.previewUrl,
+      } as CriativoRow);
     cur.investimento += r.investimento;
     cur.impressoes += r.impressoes;
     cur.alcance += r.alcance;
     cur.cliques += r.cliques;
+    cur.linkClicks += r.linkClicks;
     cur.leads += r.leads;
+    cur.pageView += r.pageView;
+    cur.addToCart += r.addToCart;
+    cur.initiateCheckout += r.initiateCheckout;
+    cur.purchase += r.purchase;
+    cur.thruPlays += r.thruPlays;
+    cur.pageEngagement += r.pageEngagement;
+    if (!cur.previewUrl && r.previewUrl) cur.previewUrl = r.previewUrl;
+    if (!cur.adId && r.adId) cur.adId = r.adId;
     crMap.set(k, cur);
   }
   const fbCriativos = Array.from(crMap.values());

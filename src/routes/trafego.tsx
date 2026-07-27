@@ -15,12 +15,14 @@ import { useDashboard } from "@/context/DashboardContext";
 import { ChartCard } from "@/components/ChartCard";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
 import { CriativoPreview } from "@/components/CriativoPreview";
+import { imagemCriativo } from "@/lib/creative-image";
 import {
   aggCampanhas,
   aggCriativos,
   aggPublicos,
   aggQF,
   applyFilters,
+  criativosPorObjetivo,
   fmtBRL,
   fmtInt,
   fmtNum,
@@ -95,6 +97,96 @@ function colsMetricasPadrao<
   ];
 }
 
+/**
+ * Colunas comuns aos três rankings de criativos, na ordem pedida:
+ * Investimento, Impressões, Alcance, Frequência, CPM, Cliques, CTR, CPC.
+ */
+function colsCriativoBase(): DataTableColumn<CriativoAgg>[] {
+  return [
+    {
+      key: "investimento",
+      label: "Investimento",
+      align: "right",
+      render: (r) => fmtBRL(r.investimento),
+    },
+    { key: "impressoes", label: "Impressões", align: "right", render: (r) => fmtInt(r.impressoes) },
+    { key: "alcance", label: "Alcance", align: "right", render: (r) => fmtInt(r.alcance) },
+    {
+      key: "frequencia",
+      label: "Freq.",
+      align: "right",
+      render: (r) => fmtNum(r.frequencia),
+      sortValue: (r) => r.frequencia,
+    },
+    {
+      key: "cpm",
+      label: "CPM",
+      align: "right",
+      render: (r) => fmtBRL(r.cpm ?? undefined),
+      sortValue: (r) => r.cpm,
+    },
+    { key: "cliques", label: "Cliques", align: "right", render: (r) => fmtInt(r.cliques) },
+    {
+      key: "ctr",
+      label: "CTR",
+      align: "right",
+      render: (r) => fmtPct(r.ctr ?? undefined),
+      sortValue: (r) => r.ctr,
+    },
+    {
+      key: "cpc",
+      label: "CPC",
+      align: "right",
+      render: (r) => fmtBRL(r.cpc ?? undefined),
+      sortValue: (r) => r.cpc,
+    },
+  ];
+}
+
+/** Connect Rate + Page views — usados nos rankings de Vendas e Alcance. */
+function colsConexao(): DataTableColumn<CriativoAgg>[] {
+  return [
+    {
+      key: "connectRate",
+      label: "Connect Rate",
+      align: "right",
+      render: (r) => fmtPct(r.connectRate ?? undefined),
+      sortValue: (r) => r.connectRate,
+    },
+    { key: "pageView", label: "Page Views", align: "right", render: (r) => fmtInt(r.pageView) },
+  ];
+}
+
+/** Primeira coluna: thumbnail do criativo + nome, clicável para o preview. */
+function colCriativo(): DataTableColumn<CriativoAgg> {
+  return {
+    key: "criativo",
+    label: "Criativo",
+    render: (r) => (
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-10 h-10 shrink-0 rounded-lg overflow-hidden border border-border bg-secondary">
+          {r.previewUrl ? (
+            <img
+              src={imagemCriativo(r.previewUrl)}
+              alt=""
+              loading="lazy"
+              className="w-full h-full object-cover"
+              // Criativo sem imagem (ou URL do CDN expirada): esconde o <img>
+              // e deixa o fundo neutro, em vez do ícone de imagem quebrada.
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+              }}
+            />
+          ) : null}
+        </div>
+        <span className="font-medium text-foreground underline-offset-2 hover:underline truncate">
+          {r.criativo}
+        </span>
+      </div>
+    ),
+  };
+}
+
 function Trafego() {
   const { data, isLoading, filters } = useDashboard();
   const [criativoSel, setCriativoSel] = useState<CriativoAgg | null>(null);
@@ -103,8 +195,14 @@ function Trafego() {
   const filtered = useMemo(() => (data ? applyFilters(data, filters) : null), [data, filters]);
   const campanhas = useMemo(() => (filtered ? aggCampanhas(filtered) : []), [filtered]);
   const criativos = useMemo(
-    () => (data ? aggCriativos(data.fbCriativos, filters).sort((a, b) => b.leads - a.leads) : []),
+    () => (data ? aggCriativos(data.fbCriativos, filters) : []),
     [data, filters],
+  );
+  const criativosVendas = useMemo(() => criativosPorObjetivo(criativos, "vendas"), [criativos]);
+  const criativosAlcance = useMemo(() => criativosPorObjetivo(criativos, "alcance"), [criativos]);
+  const criativosEngajamento = useMemo(
+    () => criativosPorObjetivo(criativos, "engajamento"),
+    [criativos],
   );
   const publicos = useMemo(
     () => (data ? aggPublicos(data.fbPublicos, filters).sort((a, b) => b.leads - a.leads) : []),
@@ -135,17 +233,38 @@ function Trafego() {
     ...colsMetricasPadrao<CampanhaAgg>(),
   ];
 
-  const colsCriativos: DataTableColumn<CriativoAgg>[] = [
+  // Um ranking por objetivo: as métricas relevantes mudam conforme a campanha.
+  const colsVendas: DataTableColumn<CriativoAgg>[] = [
+    colCriativo(),
+    ...colsCriativoBase(),
+    ...colsConexao(),
+    { key: "leads", label: "Leads", align: "right", render: (r) => fmtInt(r.leads) },
+    { key: "addToCart", label: "Carrinho", align: "right", render: (r) => fmtInt(r.addToCart) },
     {
-      key: "criativo",
-      label: "Criativo",
-      render: (r) => (
-        <span className="font-medium text-foreground underline-offset-2 hover:underline">
-          {r.criativo}
-        </span>
-      ),
+      key: "initiateCheckout",
+      label: "Checkout",
+      align: "right",
+      render: (r) => fmtInt(r.initiateCheckout),
     },
-    ...colsMetricasPadrao<CriativoAgg>(),
+    { key: "purchase", label: "Compras", align: "right", render: (r) => fmtInt(r.purchase) },
+  ];
+
+  const colsAlcance: DataTableColumn<CriativoAgg>[] = [
+    colCriativo(),
+    ...colsCriativoBase(),
+    ...colsConexao(),
+  ];
+
+  const colsEngajamento: DataTableColumn<CriativoAgg>[] = [
+    colCriativo(),
+    ...colsCriativoBase(),
+    { key: "thruPlays", label: "ThruPlays", align: "right", render: (r) => fmtInt(r.thruPlays) },
+    {
+      key: "pageEngagement",
+      label: "Engajamentos",
+      align: "right",
+      render: (r) => fmtInt(r.pageEngagement),
+    },
   ];
 
   const colsPublicos: DataTableColumn<PublicoAgg>[] = [
@@ -173,13 +292,45 @@ function Trafego() {
         />
       </ChartCard>
 
-      <ChartCard title="Ranking de Criativos" subtitle="Clique em um criativo para ver o preview">
+      <ChartCard
+        title="Ranking de Criativos — Vendas"
+        subtitle="Campanhas de conversão · clique em um criativo para ver o preview"
+      >
         <DataTable
-          columns={colsCriativos}
-          rows={criativos}
-          initialSort={{ key: "leads", dir: "desc" }}
-          highlightBest={{ key: "cpl", better: "lower" }}
+          columns={colsVendas}
+          rows={criativosVendas}
+          initialSort={{ key: "investimento", dir: "desc" }}
+          highlightBest={{ key: "purchase", better: "higher" }}
           onRowClick={abrirPreview}
+          emptyMessage="Sem criativos de campanhas de vendas no período."
+        />
+      </ChartCard>
+
+      <ChartCard
+        title="Ranking de Criativos — Alcance"
+        subtitle="Campanhas de reconhecimento · clique em um criativo para ver o preview"
+      >
+        <DataTable
+          columns={colsAlcance}
+          rows={criativosAlcance}
+          initialSort={{ key: "investimento", dir: "desc" }}
+          highlightBest={{ key: "cpm", better: "lower" }}
+          onRowClick={abrirPreview}
+          emptyMessage="Sem criativos de campanhas de alcance no período."
+        />
+      </ChartCard>
+
+      <ChartCard
+        title="Ranking de Criativos — Engajamento"
+        subtitle="Campanhas de engajamento · clique em um criativo para ver o preview"
+      >
+        <DataTable
+          columns={colsEngajamento}
+          rows={criativosEngajamento}
+          initialSort={{ key: "investimento", dir: "desc" }}
+          highlightBest={{ key: "thruPlays", better: "higher" }}
+          onRowClick={abrirPreview}
+          emptyMessage="Sem criativos de campanhas de engajamento no período."
         />
       </ChartCard>
 

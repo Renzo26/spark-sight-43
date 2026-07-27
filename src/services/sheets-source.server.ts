@@ -211,6 +211,11 @@ function normalizeTab(rows: string[][], tabLabel: string, hasFunnel: boolean): N
       leads: hasFunnel ? num(r[col.leads]) : 0,
       // pageView é opcional e pode existir em qualquer aba (não só vendas).
       pageView: col.pageView >= 0 ? num(r[col.pageView]) : 0,
+      // A planilha do Stract não exporta ThruPlays, engajamento com a página
+      // nem o id/thumbnail do anúncio — ficam zerados nesta fonte. O ranking
+      // de criativos por objetivo mostra "—" nessas colunas com DATA_SOURCE=sheets.
+      thruPlays: 0,
+      pageEngagement: 0,
       addToCart: hasFunnel ? num(r[col.addToCart]) : 0,
       initiateCheckout: hasFunnel ? num(r[col.initiateCheckout]) : 0,
       purchase: hasFunnel ? num(r[col.purchase]) : 0,
@@ -221,7 +226,6 @@ function normalizeTab(rows: string[][], tabLabel: string, hasFunnel: boolean): N
   }
   return out;
 }
-
 
 /**
  * Busca as abas de dados, normaliza e monta o SheetsData oficial do dashboard.

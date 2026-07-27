@@ -62,6 +62,9 @@ function Operacao() {
   }
 
   const stages = [
+    // Page View (Landing Page View do Meta) é o topo real do funil de ações:
+    // é a primeira etapa própria, depois do clique no anúncio.
+    { label: "Page Views", value: kpis.sessoes },
     { label: "Leads", value: kpis.leads },
     { label: "Adicionar ao Carrinho", value: conv.addToCart },
     { label: "Iniciar Checkout", value: conv.initiateCheckout },
@@ -117,7 +120,7 @@ function Operacao() {
         <div className="lg:col-span-5">
           <ChartCard
             title="Funil de Ações de Conversão"
-            subtitle="Lead → Carrinho → Checkout → Compra → Obrigado"
+            subtitle="Page View → Lead → Carrinho → Checkout → Compra → Obrigado"
           >
             <FunnelChart stages={stages} />
           </ChartCard>
@@ -184,6 +187,11 @@ function Operacao() {
       >
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
           <MiniKpi
+            label="Page View → Lead"
+            value={fmtPct(taxa(kpis.leads, kpis.sessoes))}
+            color="coral"
+          />
+          <MiniKpi
             label="Lead → Carrinho"
             value={fmtPct(taxa(conv.addToCart, kpis.leads))}
             color="lilac"
@@ -197,11 +205,6 @@ function Operacao() {
             label="Checkout → Compra"
             value={fmtPct(taxa(conv.purchase, conv.initiateCheckout))}
             color="mint"
-          />
-          <MiniKpi
-            label="Lead → Compra"
-            value={fmtPct(taxa(conv.purchase, kpis.leads))}
-            color="coral"
           />
         </div>
       </ChartCard>

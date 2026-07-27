@@ -34,15 +34,36 @@ export interface GoogleAdsRow {
   leads: number;
 }
 
+/**
+ * Objetivo da campanha, normalizado. O ranking de criativos é separado por
+ * objetivo porque as métricas relevantes mudam: campanhas de alcance não têm
+ * funil de compra, e as de engajamento têm thruPlays em vez de conversão.
+ */
+export type ObjetivoCampanha = "vendas" | "alcance" | "engajamento" | "outro";
+
 export interface CriativoRow {
   data: ISODate;
   criativo: string;
+  /** ID do anúncio no Meta — chave para buscar o thumbnail do criativo. */
+  adId?: string;
+  objetivo: ObjetivoCampanha;
   investimento: number;
   impressoes: number;
   alcance: number;
   cliques: number;
+  /** Cliques no link — base do Connect Rate (LPV ÷ cliques no link). */
+  linkClicks: number;
   leads: number;
-  /** URL do preview do criativo (imagem/thumb). Opcional — vem da planilha quando disponível. */
+  /** Landing Page View — "Page views" no ranking. */
+  pageView: number;
+  addToCart: number;
+  initiateCheckout: number;
+  purchase: number;
+  /** Reproduções de vídeo até o ThruPlay (campanhas de engajamento). */
+  thruPlays: number;
+  /** Engajamentos com a página (action_type `page_engagement`). */
+  pageEngagement: number;
+  /** URL do preview do criativo (imagem/thumb). Vazio quando a fonte não expõe. */
   previewUrl?: string;
 }
 
