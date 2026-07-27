@@ -4,21 +4,24 @@ import type {
   FaseRow,
   GoogleAdsRow,
   ISODate,
+  ObjetivoCampanha,
   SheetsData,
   SomatorioRow,
 } from "@/types/sheets";
 
 // ---------- Descrições das métricas (sigla → nome completo) ----------
 export const METRIC_DESC: Record<string, string> = {
-  CPC: "Custo por Clique",
-  CPM: "Custo por Mil Impressões",
-  CPL: "Custo por Lead",
-  CPA: "Custo por Aquisição",
-  CTR: "Taxa de Cliques",
-  ROAS: "Retorno sobre o Investimento",
+  CPC: "Custo por clique",
+  CPM: "Custo por mil impressões",
+  CPL: "Custo por lead",
+  CPA: "Custo por compra",
+  CTR: "Cliques a cada 100 impressões",
+  ROAS: "Retorno sobre o investimento",
   Frequência: "Média de vezes que cada pessoa viu o anúncio",
-  "Connect Rate": "Sessões geradas a cada clique",
-  "Custo / Sessão": "Custo por Sessão",
+  "Connect Rate": "Sessões geradas a cada clique no link",
+  "Custo por Sessão": "Investimento ÷ sessões conectadas",
+  "Custo por Carrinho": "Investimento ÷ adições ao carrinho",
+  "Custo por Checkout": "Investimento ÷ finalizações de compra",
   Impressões: "Total de exibições do anúncio",
   Alcance: "Pessoas únicas atingidas",
   Cliques: "Cliques no anúncio",
@@ -26,6 +29,9 @@ export const METRIC_DESC: Record<string, string> = {
   Vendas: "Compras concluídas",
   Faturamento: "Receita gerada",
 };
+
+/** Descrição por extenso de uma métrica, para o subtítulo dos tiles. */
+export const metricDesc = (nome: string): string | undefined => METRIC_DESC[nome];
 
 /** Retorna `SIGLA (Descrição)` quando há descrição cadastrada; senão só a sigla. */
 export const metricLabel = (sigla: string): string =>
@@ -137,6 +143,7 @@ export interface KpiTotais {
   checkout: number;
   compras: number; // vendas
   thankYouPage: number;
+  custoPorAddToCart: number | null;
   custoPorCheckout: number | null;
   cpa: number | null;
   faturamento: number;
@@ -196,6 +203,7 @@ export function computeKpis(
     checkout,
     compras,
     thankYouPage,
+    custoPorAddToCart: safeDiv(investimento, addToCart),
     custoPorCheckout: safeDiv(investimento, checkout),
     cpa: safeDiv(investimento, compras),
     faturamento,
@@ -370,45 +378,102 @@ export function aggCampanhas(filtered: FilteredData): CampanhaAgg[] {
 
 export interface CriativoAgg {
   criativo: string;
+  adId?: string;
+  objetivo: ObjetivoCampanha;
   investimento: number;
   impressoes: number;
   alcance: number;
   cliques: number;
+  linkClicks: number;
   leads: number;
+  pageView: number;
+  addToCart: number;
+  initiateCheckout: number;
+  purchase: number;
+  thruPlays: number;
+  pageEngagement: number;
   cpl: number | null;
   cpc: number | null;
   cpm: number | null;
   ctr: number | null;
   frequencia: number | null;
+  /** Connect Rate do criativo: page views ÷ cliques no link. */
+  connectRate: number | null;
   previewUrl?: string;
 }
+
 export function aggCriativos(rows: SheetsData["fbCriativos"], f: DashboardFilters): CriativoAgg[] {
   const map = new Map<string, CriativoAgg>();
   for (const r of rows) {
     if (!inRange(r.data, f.dataInicio, f.dataFim)) continue;
-    const cur = map.get(r.criativo) ?? {
+    // Agrupa por (criativo, objetivo): o mesmo nome de anúncio pode ser
+    // reaproveitado em campanhas de objetivos diferentes, e somá-los mistura
+    // métricas que não se comparam.
+    const key = `${r.objetivo}::${r.criativo}`;
+    const cur = map.get(key) ?? {
       criativo: r.criativo,
+      adId: r.adId,
+      objetivo: r.objetivo,
       investimento: 0,
       impressoes: 0,
       alcance: 0,
       cliques: 0,
+      linkClicks: 0,
       leads: 0,
+      pageView: 0,
+      addToCart: 0,
+      initiateCheckout: 0,
+      purchase: 0,
+      thruPlays: 0,
+      pageEngagement: 0,
       cpl: null,
       cpc: null,
       cpm: null,
       ctr: null,
       frequencia: null,
+      connectRate: null,
       previewUrl: r.previewUrl,
     };
     cur.investimento += r.investimento;
     cur.impressoes += r.impressoes;
     cur.alcance += r.alcance;
     cur.cliques += r.cliques;
+    cur.linkClicks += r.linkClicks;
     cur.leads += r.leads;
+    cur.pageView += r.pageView;
+    cur.addToCart += r.addToCart;
+    cur.initiateCheckout += r.initiateCheckout;
+    cur.purchase += r.purchase;
+    cur.thruPlays += r.thruPlays;
+    cur.pageEngagement += r.pageEngagement;
     if (!cur.previewUrl && r.previewUrl) cur.previewUrl = r.previewUrl;
-    map.set(r.criativo, cur);
+    if (!cur.adId && r.adId) cur.adId = r.adId;
+    map.set(key, cur);
   }
-  return Array.from(map.values()).map((c) => ({ ...c, ...derivadas(c) }));
+  return Array.from(map.values()).map((c) => ({
+    ...c,
+    ...derivadas(c),
+    connectRate:
+      safeDiv(c.pageView, c.linkClicks) != null ? (c.pageView / c.linkClicks) * 100 : null,
+  }));
+}
+
+/** Rótulo legível de cada objetivo, para os títulos dos rankings. */
+export const OBJETIVO_LABEL: Record<ObjetivoCampanha, string> = {
+  vendas: "Vendas",
+  alcance: "Alcance",
+  engajamento: "Engajamento",
+  outro: "Outros objetivos",
+};
+
+/** Filtra os criativos de um objetivo, ordenados por investimento. */
+export function criativosPorObjetivo(
+  criativos: CriativoAgg[],
+  objetivo: ObjetivoCampanha,
+): CriativoAgg[] {
+  return criativos
+    .filter((c) => c.objetivo === objetivo)
+    .sort((a, b) => b.investimento - a.investimento);
 }
 
 export interface PublicoAgg {

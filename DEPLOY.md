@@ -40,10 +40,33 @@ git push
 - Em **Domains**, adicione seu domínio e aponte para o serviço **`dashboard`** na
   porta **`3000`**. O Easypanel cuida do proxy reverso e do SSL (Let's Encrypt).
 
-### Variáveis de ambiente (opcional)
+### Variáveis de ambiente
 
-- `PORT` — porta interna (padrão `3000`). Se mudar aqui, ajuste o domínio para a
-  mesma porta.
+Defina em **Variáveis de Ambiente** no painel do serviço. Elas são repassadas ao
+container pelo bloco `environment:` do `docker-compose.yml` — uma variável que não
+estiver declarada lá **não chega ao app**, mesmo preenchida no painel.
+
+| Variável | Obrigatória | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `DATA_SOURCE` | não | `sheets` | `meta` (Marketing API) ou `sheets` (Stract) |
+| `META_ACCESS_TOKEN` | com `meta` | — | token de system user, escopo `ads_read` |
+| `META_AD_ACCOUNT_ID` | com `meta` | — | ID da conta (com ou sem `act_`) |
+| `META_API_VERSION` | não | `v23.0` | versão da Graph API |
+| `META_SINCE` | não | `2026-01-01` | data inicial da busca de insights |
+| `SHEETS_SPREADSHEET_ID` | não | planilha atual | só para apontar a outra planilha |
+| `SHEETS_GID_*` | não | gids atuais | idem |
+| `PORT` | não | `3000` | porta interna; se mudar, ajuste o domínio |
+
+> **Nunca** use o prefixo `VITE_` para o token: variáveis `VITE_*` são embutidas no
+> bundle do cliente e ficariam visíveis para qualquer visitante do site.
+
+Exemplo para produção com a Meta API:
+
+```
+DATA_SOURCE=meta
+META_ACCESS_TOKEN=<token do system user>
+META_AD_ACCOUNT_ID=<id da conta de anuncios>
+```
 
 ---
 
@@ -84,6 +107,9 @@ docker run --rm -p 3000:3000 -e PORT=3000 wnbf-dashboard
   onde o `package-lock.json` foi gerado.
 - O runtime é **somente JS** (o Nitro vendoriza o necessário em `.output`), então a
   imagem final é leve e não reinstala dependências.
-- A fonte de dados hoje é **mock** (`src/services/sheets.ts`). Ao conectar a planilha
-  real do Google Sheets, lembre-se de configurar variáveis de ambiente no Easypanel,
-  se necessário.
+- A fonte de dados é selecionada em runtime por `DATA_SOURCE` (ver
+  `src/services/sheets.ts`). Com `meta`, o app consulta a Meta Marketing API
+  direto; com `sheets`, lê a planilha alimentada pelo Stract.io. As duas
+  produzem o mesmo `SheetsData`, então dá para alternar sem rebuild.
+- Com `DATA_SOURCE=meta`, a primeira carga após o deploy leva ~40s (busca
+  paginada completa); as seguintes vêm do cache de 15 min.

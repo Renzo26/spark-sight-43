@@ -1,5 +1,5 @@
 import { Film, Image as ImageIcon, Images, MessageSquareQuote, Video } from "lucide-react";
-import type { ComponentType, SVGProps } from "react";
+import { useEffect, useState, type ComponentType, type SVGProps } from "react";
 
 import {
   Dialog,
@@ -8,7 +8,8 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { fmtBRL, fmtInt } from "@/utils/metrics";
+import { ehBaixaResolucao, imagemCriativo } from "@/lib/creative-image";
+import { fmtBRL, fmtInt, fmtPct } from "@/utils/metrics";
 import type { CriativoAgg } from "@/utils/metrics";
 
 interface Formato {
@@ -41,6 +42,17 @@ export function CriativoPreview({
   const fmt = criativo ? detectarFormato(criativo.criativo) : null;
   const Icon = fmt?.icon;
 
+  // URLs do CDN do Meta expiram; sem resetar ao trocar de criativo, um erro de
+  // carga anterior deixaria o próximo preview preso no estado de fallback.
+  const [imgErro, setImgErro] = useState(false);
+  useEffect(() => setImgErro(false), [criativo?.previewUrl]);
+
+  // O Meta só expõe imagem em tamanho cheio para parte dos criativos; o resto
+  // tem apenas o thumbnail de 64×64. Buscar resolução maior exigiria
+  // permissões além de `ads_read`.
+  const baixaRes = ehBaixaResolucao(criativo?.previewUrl);
+  const src = imagemCriativo(criativo?.previewUrl);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
@@ -49,7 +61,7 @@ export function CriativoPreview({
           <DialogDescription>{fmt?.label ?? "Pré-visualização do anúncio"}</DialogDescription>
         </DialogHeader>
 
-        {/* Thumbnail */}
+        {/* Imagem do criativo, vinda da Meta Marketing API */}
         <div
           className="relative aspect-video w-full overflow-hidden rounded-xl border border-border flex items-center justify-center"
           style={{
@@ -58,12 +70,34 @@ export function CriativoPreview({
               : "var(--secondary)",
           }}
         >
-          {criativo?.previewUrl ? (
-            <img
-              src={criativo.previewUrl}
-              alt={criativo.criativo}
-              className="h-full w-full object-cover"
-            />
+          {src && !imgErro ? (
+            baixaRes ? (
+              // Só existe o thumbnail de 64×64: ampliar até preencher deixa a
+              // imagem visivelmente borrada. Exibe no tamanho nativo sobre um
+              // fundo desfocado dela mesma, que preenche o card sem esticar o
+              // conteúdo principal.
+              <>
+                <img
+                  src={src}
+                  alt=""
+                  aria-hidden
+                  className="absolute inset-0 h-full w-full object-cover scale-110 blur-xl opacity-60"
+                />
+                <img
+                  src={src}
+                  alt={criativo?.criativo ?? ""}
+                  className="relative w-32 h-32 rounded-lg object-cover shadow-lg"
+                  onError={() => setImgErro(true)}
+                />
+              </>
+            ) : (
+              <img
+                src={src}
+                alt={criativo?.criativo ?? ""}
+                className="h-full w-full object-contain"
+                onError={() => setImgErro(true)}
+              />
+            )
           ) : (
             <div className="flex flex-col items-center gap-2 text-center px-4">
               {Icon && (
@@ -79,11 +113,41 @@ export function CriativoPreview({
           )}
         </div>
 
-        {/* Métricas */}
+        {baixaRes && !imgErro && (
+          <p className="-mt-1 text-[11px] text-muted-foreground text-center">
+            O Meta só disponibiliza a miniatura deste criativo em baixa resolução.
+          </p>
+        )}
+
+        {/* Métricas conforme o objetivo da campanha */}
         <div className="grid grid-cols-3 gap-3">
           <Metric label="Investimento" value={fmtBRL(criativo?.investimento)} />
-          <Metric label="Leads" value={fmtInt(criativo?.leads)} />
-          <Metric label="CPL" value={fmtBRL(criativo?.cpl ?? undefined)} />
+          <Metric label="Impressões" value={fmtInt(criativo?.impressoes)} />
+          <Metric label="CPM" value={fmtBRL(criativo?.cpm ?? undefined)} />
+
+          {criativo?.objetivo === "vendas" && (
+            <>
+              <Metric label="Leads" value={fmtInt(criativo.leads)} />
+              <Metric label="Compras" value={fmtInt(criativo.purchase)} />
+              <Metric label="CPL" value={fmtBRL(criativo.cpl ?? undefined)} />
+            </>
+          )}
+
+          {criativo?.objetivo === "alcance" && (
+            <>
+              <Metric label="Alcance" value={fmtInt(criativo.alcance)} />
+              <Metric label="Page Views" value={fmtInt(criativo.pageView)} />
+              <Metric label="Connect Rate" value={fmtPct(criativo.connectRate ?? undefined)} />
+            </>
+          )}
+
+          {criativo?.objetivo === "engajamento" && (
+            <>
+              <Metric label="ThruPlays" value={fmtInt(criativo.thruPlays)} />
+              <Metric label="Engajamentos" value={fmtInt(criativo.pageEngagement)} />
+              <Metric label="CPC" value={fmtBRL(criativo.cpc ?? undefined)} />
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>
