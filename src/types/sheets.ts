@@ -140,13 +140,28 @@ export interface ConnectRateRow {
   landingSessoes: number; // sessões que avançaram para landing pages posteriores
 }
 
-/** Linha de meta para gráficos de metas (realizado × Ideal × Máximo). */
-export interface MetaRow {
-  metrica: string;
-  realizado: number;
-  ideal: number;
-  maximo: number;
-  formato: "int" | "brl";
+/**
+ * Totais diários por objetivo de campanha — a dimensão que permite isolar
+ * "somente campanhas de vendas" (OUTCOME_SALES) nas métricas de conversão.
+ * Sem ela, custo por checkout, CPA e afins diluiriam o investimento de
+ * alcance/engajamento, que não têm funil de compra.
+ */
+export interface DiarioObjetivoRow {
+  data: ISODate;
+  objetivo: ObjetivoCampanha;
+  investimento: number;
+  impressoes: number;
+  alcance: number;
+  cliques: number;
+  /** Cliques no link — base do Connect Rate. */
+  linkClicks: number;
+  leads: number;
+  /** Landing Page View do Meta — proxy de sessão. */
+  sessoes: number;
+  addToCart: number;
+  initiateCheckout: number;
+  purchase: number;
+  faturamento: number;
 }
 
 export interface SheetsData {
@@ -162,7 +177,8 @@ export interface SheetsData {
   gruposWhats: GrupoWhatsRow[];
   conversoes: ConversaoRow[];
   connectRate: ConnectRateRow[];
-  metas: MetaRow[];
+  /** Totais diários quebrados por objetivo de campanha. */
+  diarioObjetivo: DiarioObjetivoRow[];
   ultimaAtualizacao: string; // ISO
 }
 

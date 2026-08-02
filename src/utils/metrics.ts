@@ -1,5 +1,6 @@
 import type {
   DashboardFilters,
+  DiarioObjetivoRow,
   FacebookAdsRow,
   FaseRow,
   GoogleAdsRow,
@@ -210,6 +211,105 @@ export function computeKpis(
     ticketMedio: safeDiv(faturamento, compras),
     roas: safeDiv(faturamento, investimento),
   };
+}
+
+// ---------- KPIs de um único objetivo de campanha ----------
+/**
+ * Mesmos KPIs, calculados só sobre as campanhas de um objetivo.
+ *
+ * Usado para as métricas de conversão (CTR, Connect Rate, custos por etapa,
+ * CPA, ROAS), que precisam vir apenas das campanhas de vendas: diluir o
+ * investimento de alcance e engajamento — que não têm funil de compra — inflaria
+ * todo custo por conversão.
+ */
+export function kpisPorObjetivo(
+  rows: DiarioObjetivoRow[],
+  f: DashboardFilters,
+  objetivo: ObjetivoCampanha,
+): KpiTotais {
+  const filt = rows.filter(
+    (r) => r.objetivo === objetivo && inRange(r.data, f.dataInicio, f.dataFim),
+  );
+  const soma = (pick: (r: DiarioObjetivoRow) => number) => filt.reduce((s, r) => s + pick(r), 0);
+
+  const investimento = soma((r) => r.investimento);
+  const impressoes = soma((r) => r.impressoes);
+  const alcance = soma((r) => r.alcance);
+  const cliques = soma((r) => r.cliques);
+  const linkClicks = soma((r) => r.linkClicks);
+  const leads = soma((r) => r.leads);
+  const sessoes = soma((r) => r.sessoes);
+  const addToCart = soma((r) => r.addToCart);
+  const checkout = soma((r) => r.initiateCheckout);
+  const compras = soma((r) => r.purchase);
+  const faturamento = soma((r) => r.faturamento);
+
+  const cpm = safeDiv(investimento, impressoes);
+  return {
+    investimento,
+    impressoes,
+    alcance,
+    cliques,
+    leads,
+    cpm: cpm != null ? cpm * 1000 : null,
+    ctr: safeDiv(cliques, impressoes) != null ? (cliques / impressoes) * 100 : null,
+    cpc: safeDiv(investimento, cliques),
+    cpl: safeDiv(investimento, leads),
+    frequencia: safeDiv(impressoes, alcance),
+    sessoes,
+    // Sem GA4 conectado não há usuários únicos por objetivo.
+    usuarios: 0,
+    custoPorSessao: safeDiv(investimento, sessoes),
+    connectRate: safeDiv(sessoes, linkClicks) != null ? (sessoes / linkClicks) * 100 : null,
+    addToCart,
+    checkout,
+    compras,
+    // A fonte não tem evento próprio de página de obrigado: cada compra
+    // concluída chega nela (mesmo proxy usado no funil geral).
+    thankYouPage: compras,
+    custoPorAddToCart: safeDiv(investimento, addToCart),
+    custoPorCheckout: safeDiv(investimento, checkout),
+    cpa: safeDiv(investimento, compras),
+    faturamento,
+    ticketMedio: safeDiv(faturamento, compras),
+    roas: safeDiv(faturamento, investimento),
+  };
+}
+
+/** Série diária de um objetivo — base dos gráficos filtrados por campanha. */
+export interface SerieObjetivoDia {
+  data: ISODate;
+  label: string;
+  investimento: number;
+  leads: number;
+  sessoes: number;
+  addToCart: number;
+  initiateCheckout: number;
+  purchase: number;
+  thankYouPage: number;
+  faturamento: number;
+}
+
+export function seriePorObjetivo(
+  rows: DiarioObjetivoRow[],
+  f: DashboardFilters,
+  objetivo: ObjetivoCampanha,
+): SerieObjetivoDia[] {
+  return rows
+    .filter((r) => r.objetivo === objetivo && inRange(r.data, f.dataInicio, f.dataFim))
+    .sort((a, b) => a.data.localeCompare(b.data))
+    .map((r) => ({
+      data: r.data,
+      label: fmtData(r.data),
+      investimento: r.investimento,
+      leads: r.leads,
+      sessoes: r.sessoes,
+      addToCart: r.addToCart,
+      initiateCheckout: r.initiateCheckout,
+      purchase: r.purchase,
+      thankYouPage: r.purchase,
+      faturamento: r.faturamento,
+    }));
 }
 
 // ---------- Série temporal (sparkline + gráfico principal) ----------
@@ -641,6 +741,34 @@ export function aggConnectRate(
         ? (landingSessoes / homeSessoes) * 100
         : null,
   };
+}
+
+/**
+ * Volume diário de sessões e cliques no link.
+ *
+ * Ocupa o lugar do gráfico do GA4 enquanto não há propriedade conectada: a
+ * fonte de sessão hoje é o Landing Page View do Meta, que já alimenta o
+ * Connect Rate e o custo por sessão.
+ */
+export interface SerieSessaoDia {
+  data: ISODate;
+  label: string;
+  sessoes: number;
+  cliques: number;
+}
+export function serieSessoes(
+  rows: SheetsData["connectRate"],
+  f: DashboardFilters,
+): SerieSessaoDia[] {
+  return rows
+    .filter((r) => inRange(r.data, f.dataInicio, f.dataFim))
+    .sort((a, b) => a.data.localeCompare(b.data))
+    .map((r) => ({
+      data: r.data,
+      label: fmtData(r.data),
+      sessoes: r.homeSessoes,
+      cliques: r.cliques,
+    }));
 }
 
 export interface SerieConnectRateDia {

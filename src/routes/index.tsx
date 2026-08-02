@@ -27,7 +27,6 @@ import { useDashboard } from "@/context/DashboardContext";
 import { KpiCard } from "@/components/KpiCard";
 import { ChartCard } from "@/components/ChartCard";
 import { FunnelChart } from "@/components/FunnelChart";
-import { MetasChart } from "@/components/MetasChart";
 import { StatGroup, StatTile } from "@/components/StatTile";
 import {
   applyFilters,
@@ -36,7 +35,9 @@ import {
   fmtInt,
   fmtNum,
   fmtPct,
+  kpisPorObjetivo,
   metricDesc,
+  seriePorObjetivo,
   serieTemporal,
 } from "@/utils/metrics";
 
@@ -89,6 +90,15 @@ function VisaoGeral() {
     [data, filtered, filters],
   );
   const serie = useMemo(() => (filtered ? serieTemporal(filtered) : []), [filtered]);
+  // Métricas de conversão vêm só das campanhas de vendas — ver kpisPorObjetivo.
+  const kpisVendas = useMemo(
+    () => (data ? kpisPorObjetivo(data.diarioObjetivo, filters, "vendas") : null),
+    [data, filters],
+  );
+  const serieVendas = useMemo(
+    () => (data ? seriePorObjetivo(data.diarioObjetivo, filters, "vendas") : []),
+    [data, filters],
+  );
 
   if (isError) {
     return (
@@ -98,7 +108,7 @@ function VisaoGeral() {
     );
   }
 
-  if (isLoading || !kpis || !filtered || !data) {
+  if (isLoading || !kpis || !kpisVendas || !filtered || !data) {
     return (
       <div className="space-y-4">
         <SkeletonGrid />
@@ -126,24 +136,41 @@ function VisaoGeral() {
 
   // Custos ordenados pela jornada do funil (impressão → clique → sessão →
   // lead → carrinho → checkout → compra), para que a leitura acompanhe onde
-  // o custo cresce a cada etapa.
+  // o custo cresce a cada etapa. Os marcados com `vendas` saem só das
+  // campanhas de conversão (etiqueta "Vendas" no tile).
   const custos = [
     { label: "CPM", value: fmtBRL(kpis.cpm), color: "coral" as const },
     { label: "CPC", value: fmtBRL(kpis.cpc), color: "lilac" as const },
-    { label: "Custo por Sessão", value: fmtBRL(kpis.custoPorSessao), color: "mint" as const },
+    {
+      label: "Custo por Sessão",
+      value: fmtBRL(kpisVendas.custoPorSessao),
+      color: "mint" as const,
+      vendas: true,
+    },
     { label: "CPL", value: fmtBRL(kpis.cpl), color: "blue" as const },
     {
       label: "Custo por Carrinho",
-      value: fmtBRL(kpis.custoPorAddToCart),
+      value: fmtBRL(kpisVendas.custoPorAddToCart),
       color: "yellow" as const,
+      vendas: true,
     },
-    { label: "Custo por Checkout", value: fmtBRL(kpis.custoPorCheckout), color: "coral" as const },
-    { label: "CPA", value: fmtBRL(kpis.cpa), color: "mint" as const },
+    {
+      label: "Custo por Checkout",
+      value: fmtBRL(kpisVendas.custoPorCheckout),
+      color: "coral" as const,
+      vendas: true,
+    },
+    { label: "CPA", value: fmtBRL(kpisVendas.cpa), color: "mint" as const, vendas: true },
   ];
 
   const taxas = [
-    { label: "CTR", value: fmtPct(kpis.ctr), color: "lilac" as const },
-    { label: "Connect Rate", value: fmtPct(kpis.connectRate), color: "mint" as const },
+    { label: "CTR", value: fmtPct(kpisVendas.ctr), color: "lilac" as const, vendas: true },
+    {
+      label: "Connect Rate",
+      value: fmtPct(kpisVendas.connectRate),
+      color: "mint" as const,
+      vendas: true,
+    },
     { label: "Frequência", value: fmtNum(kpis.frequencia), color: "coral" as const },
   ];
 
@@ -219,7 +246,7 @@ function VisaoGeral() {
       <div className="grid gap-4 lg:grid-cols-12">
         <StatGroup
           title="Taxas de Conversão"
-          subtitle="Eficiência entre etapas"
+          subtitle="Eficiência entre etapas · “Vendas” = só campanhas de conversão"
           className="lg:col-span-4"
         >
           <div className="grid grid-cols-3 gap-3">
@@ -230,6 +257,7 @@ function VisaoGeral() {
                 desc={metricDesc(m.label)}
                 value={m.value}
                 color={m.color}
+                badge={m.vendas ? "Vendas" : undefined}
               />
             ))}
           </div>
@@ -237,7 +265,7 @@ function VisaoGeral() {
 
         <StatGroup
           title="Custos por Etapa do Funil"
-          subtitle="Do impacto à compra — quanto custa avançar cada etapa"
+          subtitle="Do impacto à compra · “Vendas” = só campanhas de conversão"
           className="lg:col-span-8"
         >
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
@@ -248,6 +276,7 @@ function VisaoGeral() {
                 desc={metricDesc(m.label)}
                 value={m.value}
                 color={m.color}
+                badge={m.vendas ? "Vendas" : undefined}
               />
             ))}
           </div>
@@ -329,10 +358,10 @@ function VisaoGeral() {
             </div>
           </ChartCard>
 
-          <ChartCard title="Leads por dia">
+          <ChartCard title="Vendas por dia" subtitle="Compras das campanhas de vendas">
             <div className="h-44">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={serie} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
+                <BarChart data={serieVendas} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                   <XAxis
                     dataKey="label"
@@ -346,23 +375,16 @@ function VisaoGeral() {
                     axisLine={false}
                     fontSize={11}
                     stroke="var(--muted-foreground)"
+                    allowDecimals={false}
                   />
-                  <Tooltip {...t} formatter={(v: number) => [fmtInt(v), "Leads"]} />
-                  <Bar dataKey="leads" radius={[8, 8, 0, 0]} fill="var(--chart-lilac)" />
+                  <Tooltip {...t} formatter={(v: number) => [fmtInt(v), "Vendas"]} />
+                  <Bar dataKey="purchase" radius={[8, 8, 0, 0]} fill="var(--chart-lilac)" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </ChartCard>
         </div>
       </div>
-
-      {/* Metas do lançamento — realizado × Ideal × Máximo */}
-      <ChartCard
-        title="Metas do Lançamento"
-        subtitle="Realizado sobre as faixas de referência Ideal e Máximo"
-      >
-        <MetasChart metas={data.metas} />
-      </ChartCard>
     </div>
   );
 }

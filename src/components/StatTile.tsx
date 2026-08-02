@@ -22,11 +22,14 @@ export function StatTile({
   desc,
   value,
   color = "blue",
+  badge,
 }: {
   label: string;
   desc?: string;
   value: string;
   color?: TileColor;
+  /** Etiqueta curta de escopo (ex.: "Vendas") quando o tile não usa a conta toda. */
+  badge?: string;
 }) {
   return (
     <div className="rounded-xl bg-card border border-border p-3 flex flex-col justify-between min-w-0">
@@ -39,6 +42,17 @@ export function StatTile({
         <span className="text-[11px] font-semibold text-foreground leading-tight truncate">
           {label}
         </span>
+        {badge && (
+          <span
+            className="ml-auto shrink-0 rounded-full px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide"
+            style={{
+              background: `color-mix(in srgb, ${COLORS[color]} 15%, transparent)`,
+              color: COLORS[color],
+            }}
+          >
+            {badge}
+          </span>
+        )}
       </div>
       <div className="mt-1.5 font-display text-lg font-bold text-foreground tabular-nums leading-none">
         {value}

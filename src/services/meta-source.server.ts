@@ -253,9 +253,24 @@ async function fetchEdge<T>(firstUrl: string, maxPages = 60): Promise<T[]> {
   let page = 0;
   while (url && page < maxPages) {
     if (page > 0) await sleep(META_EDGE_DELAY_MS);
-    const res = await fetch(url);
-    const json = (await res.json()) as GraphList<T>;
-    if (json.error) throw new Error(`(${json.error.code}) ${json.error.message}`);
+
+    // Erros transitórios (throttling do tier de desenvolvimento) derrubariam a
+    // busca inteira e deixariam o ranking sem nenhum preview — retry por página.
+    let json: GraphList<T> | undefined;
+    for (let tentativa = 0; tentativa <= 3; tentativa++) {
+      if (tentativa > 0) await sleep(2 ** tentativa * 1_000);
+      const res = await fetch(url);
+      const body = (await res.json()) as GraphList<T>;
+      if (!body.error) {
+        json = body;
+        break;
+      }
+      if (!RETRIABLE_CODES.has(body.error.code)) {
+        throw new Error(`(${body.error.code}) ${body.error.message}`);
+      }
+    }
+    if (!json) throw new Error("edge de metadados falhou após 4 tentativas");
+
     out.push(...(json.data ?? []));
     url = json.paging?.next;
     page++;
@@ -296,9 +311,16 @@ function melhorImagem(c: AdCreative | undefined, porHash: Map<string, string>): 
 /**
  * Mapa adId → URL da melhor imagem do criativo, para o preview no ranking.
  *
- * Cruza três edges porque nenhuma sozinha resolve: `/ads` liga anúncio a
- * criativo, `/adcreatives` expõe os specs (que a edge aninhada em `/ads`
- * omite) e `/adimages` guarda os originais indexados por hash.
+ * Os specs do criativo vêm aninhados em `/ads` (`creative{...}`). Listar
+ * `/adcreatives` da conta inteira não funciona: mesmo com limit 100, os specs
+ * completos pesam o bastante para o Meta recusar a página com o erro 1
+ * ("Please reduce the amount of data you're asking for") — o catch abaixo
+ * engolia a falha e o ranking ficava sem nenhum preview. A edge aninhada
+ * devolve `object_story_spec`/`asset_feed_spec`/`thumbnail_url` (só omite o
+ * `image_hash`/`image_url` de topo, que os specs já cobrem), com páginas
+ * pequenas o suficiente para não estourar o limite.
+ *
+ * `/adimages` entra para resolver os hashes nas imagens originais da conta.
  *
  * Uma falha aqui não derruba o dashboard: sem imagens o ranking continua
  * funcionando, apenas sem os previews.
@@ -314,18 +336,11 @@ async function fetchThumbnails(
     new URLSearchParams({ fields, limit, access_token: accessToken }).toString();
 
   try {
-    // As três edges são independentes — buscadas em paralelo.
-    // `/adcreatives` usa limit 100: com os specs completos cada página já pesa
-    // ~600 KB, e acima de 200 o Meta recusa com "Please reduce the amount of
-    // data you're asking for".
-    const [ads, creatives, images] = await Promise.all([
-      fetchEdge<{ id: string; creative?: { id: string } }>(
-        `${base}/ads?${q("id,creative{id}", "500")}`,
-      ),
-      fetchEdge<AdCreative>(
-        `${base}/adcreatives?${q(
-          "id,image_hash,image_url,thumbnail_url,object_story_spec,asset_feed_spec",
-          "100",
+    const [ads, images] = await Promise.all([
+      fetchEdge<{ id: string; creative?: AdCreative }>(
+        `${base}/ads?${q(
+          "id,creative{id,image_hash,image_url,thumbnail_url,object_story_spec,asset_feed_spec}",
+          "50",
         )}`,
       ),
       fetchEdge<{ hash?: string; url?: string }>(`${base}/adimages?${q("hash,url", "500")}`),
@@ -334,14 +349,8 @@ async function fetchThumbnails(
     const porHash = new Map<string, string>();
     for (const i of images) if (i.hash && i.url) porHash.set(i.hash, i.url);
 
-    const porCreative = new Map<string, AdCreative>();
-    for (const c of creatives) porCreative.set(c.id, c);
-
     for (const ad of ads) {
-      const src = melhorImagem(
-        ad.creative?.id ? porCreative.get(ad.creative.id) : undefined,
-        porHash,
-      );
+      const src = melhorImagem(ad.creative, porHash);
       if (src) out.set(ad.id, src);
     }
   } catch (e) {
