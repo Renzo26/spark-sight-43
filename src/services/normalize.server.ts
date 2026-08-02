@@ -6,27 +6,17 @@ import type {
   ConnectRateRow,
   ConversaoRow,
   CriativoRow,
+  DiarioObjetivoRow,
   FacebookAdsRow,
   FaseFunil,
   FaseRow,
   ISODate,
-  MetaRow,
   ObjetivoCampanha,
   PublicoQFRow,
   PublicoRow,
   SheetsData,
   SomatorioRow,
 } from "@/types/sheets";
-
-// Metas de referência (Ideal/Máximo) não existem na fonte de dados — são
-// projeções sobre o realizado até que metas reais sejam informadas. Ajuste
-// aqui ou substitua por uma fonte de metas real quando disponível.
-const META_MULT = {
-  leads: { ideal: 1.15, maximo: 1.4 },
-  vendas: { ideal: 1.2, maximo: 1.5 },
-  faturamento: { ideal: 1.2, maximo: 1.5 },
-  investimento: { ideal: 1.1, maximo: 1.25 },
-} as const;
 
 /** Uma linha = um anúncio em um dia. Formato comum entre as fontes de dados. */
 export interface NormRow {
@@ -287,41 +277,45 @@ export function build(norm: NormRow[]): SheetsData {
   }
   const conversoes = Array.from(convMap.values()).sort((a, b) => a.data.localeCompare(b.data));
 
-  // Metas — realizado real; Ideal/Máximo são projeções (ver META_MULT).
-  const totLeads = somatorio.reduce((s, x) => s + x.leads, 0);
-  const totInv = somatorio.reduce((s, x) => s + x.investimento, 0);
-  const totVendas = conversoes.reduce((s, x) => s + x.purchase, 0);
-  const totFat = conversoes.reduce((s, x) => s + x.faturamento, 0);
-  const metas: MetaRow[] = [
-    {
-      metrica: "Leads",
-      realizado: totLeads,
-      ideal: Math.round(totLeads * META_MULT.leads.ideal),
-      maximo: Math.round(totLeads * META_MULT.leads.maximo),
-      formato: "int",
-    },
-    {
-      metrica: "Vendas",
-      realizado: totVendas,
-      ideal: Math.round(totVendas * META_MULT.vendas.ideal),
-      maximo: Math.round(totVendas * META_MULT.vendas.maximo),
-      formato: "int",
-    },
-    {
-      metrica: "Faturamento",
-      realizado: totFat,
-      ideal: Math.round(totFat * META_MULT.faturamento.ideal),
-      maximo: Math.round(totFat * META_MULT.faturamento.maximo),
-      formato: "brl",
-    },
-    {
-      metrica: "Investimento",
-      realizado: totInv,
-      ideal: Math.round(totInv * META_MULT.investimento.ideal),
-      maximo: Math.round(totInv * META_MULT.investimento.maximo),
-      formato: "brl",
-    },
-  ];
+  // Totais diários por objetivo de campanha. É esta a dimensão que permite às
+  // páginas isolarem "somente campanhas de vendas" — as métricas de conversão
+  // (custo por checkout, CPA, ROAS...) só fazem sentido sobre o investimento
+  // que realmente busca a compra.
+  const objMap = new Map<string, DiarioObjetivoRow>();
+  for (const r of norm) {
+    const objetivo = objetivoNormalizado(r.objetivo);
+    const k = `${r.data}::${objetivo}`;
+    const cur =
+      objMap.get(k) ??
+      ({
+        data: r.data,
+        objetivo,
+        investimento: 0,
+        impressoes: 0,
+        alcance: 0,
+        cliques: 0,
+        linkClicks: 0,
+        leads: 0,
+        sessoes: 0,
+        addToCart: 0,
+        initiateCheckout: 0,
+        purchase: 0,
+        faturamento: 0,
+      } as DiarioObjetivoRow);
+    cur.investimento += r.investimento;
+    cur.impressoes += r.impressoes;
+    cur.alcance += r.alcance;
+    cur.cliques += r.cliques;
+    cur.linkClicks += r.linkClicks;
+    cur.leads += r.leads;
+    cur.sessoes += r.pageView;
+    cur.addToCart += r.addToCart;
+    cur.initiateCheckout += r.initiateCheckout;
+    cur.purchase += r.purchase;
+    cur.faturamento += r.faturamento;
+    objMap.set(k, cur);
+  }
+  const diarioObjetivo = Array.from(objMap.values()).sort((a, b) => a.data.localeCompare(b.data));
 
   // Connect Rate = Landing Page View ÷ Cliques no Link (mesma fórmula do Meta).
   // Considera só as linhas com dado de sessão disponível (`temSessao`).
@@ -357,7 +351,7 @@ export function build(norm: NormRow[]): SheetsData {
     gruposWhats: [], // não há grupos de WhatsApp nas fontes atuais
     conversoes,
     connectRate,
-    metas,
+    diarioObjetivo,
     ultimaAtualizacao: new Date().toISOString(),
   };
 }

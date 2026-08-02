@@ -10,11 +10,20 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Home, MousePointerClick, Target } from "lucide-react";
+import { Coins, Home, MousePointerClick, Target, Users } from "lucide-react";
 
 import { useDashboard } from "@/context/DashboardContext";
 import { ChartCard } from "@/components/ChartCard";
-import { aggConnectRate, fmtData, fmtInt, fmtPct, serieConnectRate } from "@/utils/metrics";
+import {
+  aggConnectRate,
+  applyFilters,
+  computeKpis,
+  fmtBRL,
+  fmtInt,
+  fmtPct,
+  serieConnectRate,
+  serieSessoes,
+} from "@/utils/metrics";
 
 export const Route = createFileRoute("/analytics")({
   head: () => ({
@@ -29,11 +38,16 @@ export const Route = createFileRoute("/analytics")({
 function Analytics() {
   const { data, isLoading, filters } = useDashboard();
 
-  const ga4 = useMemo(() => {
-    if (!data) return [];
-    return data.ga4
-      .filter((r) => r.data >= filters.dataInicio && r.data <= filters.dataFim)
-      .map((r) => ({ ...r, label: fmtData(r.data) }));
+  // Sem propriedade GA4 conectada, a fonte de sessão é o Landing Page View do
+  // Meta — a mesma que alimenta o Connect Rate e o custo por sessão.
+  const sessoes = useMemo(
+    () => (data ? serieSessoes(data.connectRate, filters) : []),
+    [data, filters],
+  );
+  const kpis = useMemo(() => {
+    if (!data) return null;
+    const filtered = applyFilters(data, filters);
+    return computeKpis(filtered, data.ga4, data.conversoes, data.connectRate, filters);
   }, [data, filters]);
 
   const cr = useMemo(
@@ -45,7 +59,7 @@ function Analytics() {
     [data, filters],
   );
 
-  if (isLoading || !data || !cr) {
+  if (isLoading || !data || !cr || !kpis) {
     return <div className="h-96 rounded-2xl border border-border bg-card animate-pulse" />;
   }
 
@@ -61,8 +75,24 @@ function Analytics() {
 
   return (
     <div className="space-y-6">
-      {/* Connect Rate — Home Page e Landing pages posteriores */}
-      <div className="grid gap-4 grid-cols-1 md:grid-cols-3">
+      {/* Sessões e Connect Rate — Home Page e Landing pages posteriores */}
+      <div className="grid gap-4 grid-cols-1 md:grid-cols-3 xl:grid-cols-5">
+        <ConnectCard
+          icon={Users}
+          color="coral"
+          titulo="Sessões"
+          descricao="Landing Page View — sessões que chegaram ao site"
+          valor={fmtInt(kpis.sessoes)}
+          detalhe="Total no período"
+        />
+        <ConnectCard
+          icon={Coins}
+          color="yellow"
+          titulo="Custo por Sessão"
+          descricao="Investimento ÷ sessões conectadas"
+          valor={fmtBRL(kpis.custoPorSessao)}
+          detalhe={`Investimento ${fmtBRL(kpis.investimento)}`}
+        />
         <ConnectCard
           icon={Home}
           color="mint"
@@ -137,12 +167,12 @@ function Analytics() {
       </ChartCard>
 
       <ChartCard
-        title="GA4 — Sessões, Usuários e Novos Usuários"
-        subtitle="Comportamento dos visitantes da página de captura"
+        title="Sessões e Cliques no link por dia"
+        subtitle="Sessões = Landing Page View do Meta (não há propriedade GA4 conectada)"
       >
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={ga4} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+            <LineChart data={sessoes} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis
                 dataKey="label"
@@ -169,16 +199,8 @@ function Analytics() {
               />
               <Line
                 type="monotone"
-                dataKey="usuarios"
-                name="Usuários"
-                stroke="var(--chart-mint)"
-                strokeWidth={2.5}
-                dot={{ r: 3 }}
-              />
-              <Line
-                type="monotone"
-                dataKey="novosUsuarios"
-                name="Novos Usuários"
+                dataKey="cliques"
+                name="Cliques no link"
                 stroke="var(--chart-lilac)"
                 strokeWidth={2.5}
                 dot={{ r: 3 }}
@@ -195,6 +217,8 @@ const COLORS = {
   mint: "var(--chart-mint)",
   blue: "var(--chart-blue)",
   lilac: "var(--chart-lilac)",
+  coral: "var(--chart-coral)",
+  yellow: "var(--chart-yellow)",
 } as const;
 
 function ConnectCard({

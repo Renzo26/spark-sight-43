@@ -14,15 +14,7 @@ import {
 import { useDashboard } from "@/context/DashboardContext";
 import { ChartCard } from "@/components/ChartCard";
 import { FunnelChart } from "@/components/FunnelChart";
-import {
-  aggConversoes,
-  applyFilters,
-  computeKpis,
-  fmtBRL,
-  fmtInt,
-  fmtPct,
-  serieConversao,
-} from "@/utils/metrics";
+import { fmtBRL, fmtInt, fmtPct, kpisPorObjetivo, seriePorObjetivo } from "@/utils/metrics";
 
 export const Route = createFileRoute("/operacao")({
   head: () => ({
@@ -37,27 +29,21 @@ export const Route = createFileRoute("/operacao")({
   component: Operacao,
 });
 
+// Toda a página olha só para as campanhas de vendas: o funil de compra não
+// existe em alcance/engajamento, e somá-las diluiria custos e taxas.
 function Operacao() {
   const { data, isLoading, filters } = useDashboard();
 
-  const filtered = useMemo(() => (data ? applyFilters(data, filters) : null), [data, filters]);
   const kpis = useMemo(
-    () =>
-      data && filtered
-        ? computeKpis(filtered, data.ga4, data.conversoes, data.connectRate, filters)
-        : null,
-    [data, filtered, filters],
-  );
-  const conv = useMemo(
-    () => (data ? aggConversoes(data.conversoes, filters) : null),
+    () => (data ? kpisPorObjetivo(data.diarioObjetivo, filters, "vendas") : null),
     [data, filters],
   );
   const serie = useMemo(
-    () => (data ? serieConversao(data.conversoes, filters) : []),
+    () => (data ? seriePorObjetivo(data.diarioObjetivo, filters, "vendas") : []),
     [data, filters],
   );
 
-  if (isLoading || !data || !kpis || !conv) {
+  if (isLoading || !data || !kpis) {
     return <div className="h-96 rounded-2xl border border-border bg-card animate-pulse" />;
   }
 
@@ -66,10 +52,10 @@ function Operacao() {
     // é a primeira etapa própria, depois do clique no anúncio.
     { label: "Page Views", value: kpis.sessoes },
     { label: "Leads", value: kpis.leads },
-    { label: "Adicionar ao Carrinho", value: conv.addToCart },
-    { label: "Iniciar Checkout", value: conv.initiateCheckout },
-    { label: "Compras", value: conv.purchase },
-    { label: "Página de Obrigado", value: conv.thankYouPage },
+    { label: "Adicionar ao Carrinho", value: kpis.addToCart },
+    { label: "Iniciar Checkout", value: kpis.checkout },
+    { label: "Compras", value: kpis.compras },
+    { label: "Página de Obrigado", value: kpis.thankYouPage },
   ];
 
   const t = {
@@ -84,27 +70,33 @@ function Operacao() {
 
   return (
     <div className="space-y-6">
+      {/* Escopo dos dados desta página */}
+      <p className="text-xs text-muted-foreground">
+        Todos os números abaixo consideram <strong>apenas as campanhas de vendas</strong>{" "}
+        (OUTCOME_SALES) no período selecionado.
+      </p>
+
       {/* Resumo de conversão */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <MiniKpi
           label="Add to Cart (Adicionar ao Carrinho)"
-          value={fmtInt(conv.addToCart)}
+          value={fmtInt(kpis.addToCart)}
           color="lilac"
         />
         <MiniKpi
           label="Initiate Checkout (Iniciar Checkout)"
-          value={fmtInt(conv.initiateCheckout)}
+          value={fmtInt(kpis.checkout)}
           color="blue"
         />
-        <MiniKpi label="Purchase (Compras)" value={fmtInt(conv.purchase)} color="mint" />
+        <MiniKpi label="Purchase (Compras)" value={fmtInt(kpis.compras)} color="mint" />
         <MiniKpi
           label="ThankYou Page (Página de Obrigado)"
-          value={fmtInt(conv.thankYouPage)}
+          value={fmtInt(kpis.thankYouPage)}
           color="coral"
         />
         <MiniKpi
           label="Faturamento (Receita gerada)"
-          value={fmtBRL(conv.faturamento)}
+          value={fmtBRL(kpis.faturamento)}
           color="mint"
         />
         <MiniKpi label="CPA (Custo por Aquisição)" value={fmtBRL(kpis.cpa)} color="coral" />
@@ -129,7 +121,7 @@ function Operacao() {
         <div className="lg:col-span-7">
           <ChartCard
             title="Ações de conversão por dia"
-            subtitle="Volume diário de cada etapa do funil"
+            subtitle="Volume diário de cada etapa do funil — campanhas de vendas"
           >
             <div className="h-80">
               <ResponsiveContainer width="100%" height="100%">
@@ -193,17 +185,17 @@ function Operacao() {
           />
           <MiniKpi
             label="Lead → Carrinho"
-            value={fmtPct(taxa(conv.addToCart, kpis.leads))}
+            value={fmtPct(taxa(kpis.addToCart, kpis.leads))}
             color="lilac"
           />
           <MiniKpi
             label="Carrinho → Checkout"
-            value={fmtPct(taxa(conv.initiateCheckout, conv.addToCart))}
+            value={fmtPct(taxa(kpis.checkout, kpis.addToCart))}
             color="blue"
           />
           <MiniKpi
             label="Checkout → Compra"
-            value={fmtPct(taxa(conv.purchase, conv.initiateCheckout))}
+            value={fmtPct(taxa(kpis.compras, kpis.checkout))}
             color="mint"
           />
         </div>
