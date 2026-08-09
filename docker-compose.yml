@@ -18,6 +18,9 @@ services:
       META_AD_ACCOUNT_ID: ${META_AD_ACCOUNT_ID:-}
       META_API_VERSION: ${META_API_VERSION:-}
       META_SINCE: ${META_SINCE:-}
+      # Banco de vendas do site (Supabase) — opcional, usada SÓ PARA LEITURA.
+      # Sem ela os cards de vendas reais não aparecem e o resto segue igual.
+      SALES_DATABASE_URL: ${SALES_DATABASE_URL:-}
       # Google Sheets — opcionais (há defaults em src/lib/config.server.ts)
       SHEETS_SPREADSHEET_ID: ${SHEETS_SPREADSHEET_ID:-}
       SHEETS_GID_VENDAS: ${SHEETS_GID_VENDAS:-}

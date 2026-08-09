@@ -70,6 +70,20 @@ export function getDataSource(): "sheets" | "meta" {
  * escopo ads_read) — configurado no .env local e nas variáveis do EasyPanel
  * em produção. Nunca usar prefixo VITE_ aqui: isso vazaria o token pro browser.
  */
+/**
+ * Banco de vendas do site (Supabase/Postgres) — SOMENTE LEITURA.
+ *
+ * A Meta só enxerga as vendas que consegue atribuir a um anúncio; o total real
+ * de ingressos vendidos vive no banco do checkout. Ler os dois lado a lado é o
+ * que revela o tamanho da diferença entre venda paga e venda orgânica.
+ *
+ * Sem `SALES_DATABASE_URL` o card simplesmente não aparece — o resto do
+ * dashboard continua funcionando normalmente.
+ */
+export function getSalesDatabaseUrl(): string | undefined {
+  return env("SALES_DATABASE_URL");
+}
+
 export function getMetaConfig() {
   const accessToken = env("META_ACCESS_TOKEN");
   // Aceita tanto "act_123..." quanto só o número — a URL monta o prefixo.

@@ -53,12 +53,36 @@ estiver declarada lá **não chega ao app**, mesmo preenchida no painel.
 | `META_AD_ACCOUNT_ID` | com `meta` | — | ID da conta (com ou sem `act_`) |
 | `META_API_VERSION` | não | `v23.0` | versão da Graph API |
 | `META_SINCE` | não | `2026-01-01` | data inicial da busca de insights |
+| `SALES_DATABASE_URL` | não | — | banco do checkout (Supabase), **somente leitura** |
 | `SHEETS_SPREADSHEET_ID` | não | planilha atual | só para apontar a outra planilha |
 | `SHEETS_GID_*` | não | gids atuais | idem |
 | `PORT` | não | `3000` | porta interna; se mudar, ajuste o domínio |
 
 > **Nunca** use o prefixo `VITE_` para o token: variáveis `VITE_*` são embutidas no
 > bundle do cliente e ficariam visíveis para qualquer visitante do site.
+
+### Vendas reais (`SALES_DATABASE_URL`)
+
+Liga os cards **Vendas totais (site)**, **Faturamento real** e o split
+**anúncio × orgânico**. A Meta só reporta as compras que consegue atribuir a um
+anúncio; estes cards mostram o total do negócio — o denominador honesto para
+ler os KPIs de campanha ao lado.
+
+Formato: `postgres://usuario:senha@host:5432/postgres` (o mesmo banco do
+checkout). O app só executa `SELECT` em `orders`, e a leitura roda apenas no
+servidor: a credencial nunca chega ao bundle do cliente.
+
+Sem a variável os cards não aparecem e o resto do dashboard segue igual.
+
+> Recomendado: em vez da credencial de administrador, criar um usuário de
+> leitura dedicado no Postgres:
+> `CREATE USER dashboard_ro WITH PASSWORD '...';`
+> `GRANT SELECT ON orders TO dashboard_ro;`
+
+A origem da venda vem do campo `fbc` gravado pelo checkout: preenchido = veio
+de clique em anúncio do Meta, nulo = orgânico. Pedidos anteriores à captura
+(ago/2026) entram como "sem origem rastreada" — nunca como orgânico, para não
+inventar dado.
 
 Exemplo para produção com a Meta API:
 
