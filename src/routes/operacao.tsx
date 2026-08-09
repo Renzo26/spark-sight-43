@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -10,10 +11,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { Calendar, MousePointerClick, Receipt, Ticket, Users } from "lucide-react";
 
 import { useDashboard } from "@/context/DashboardContext";
+import { loadVendasReais } from "@/services/sales";
+// Só o tipo: `import type` é apagado na compilação, então o módulo server-only
+// (e a credencial do banco) não entra no bundle do cliente.
+import type { VendasReais } from "@/services/sales-source.server";
 import { ChartCard } from "@/components/ChartCard";
 import { FunnelChart } from "@/components/FunnelChart";
+import { KpiCard } from "@/components/KpiCard";
 import { fmtBRL, fmtInt, fmtPct, kpisPorObjetivo, seriePorObjetivo } from "@/utils/metrics";
 
 export const Route = createFileRoute("/operacao")({
@@ -29,10 +36,119 @@ export const Route = createFileRoute("/operacao")({
   component: Operacao,
 });
 
+const DATA_INICIO_RASTREIO = "Contabilizado a partir de 08/08/2026";
+
+interface SalesRange {
+  inicio: string;
+  fim: string;
+}
+
+/** Filtro de período específico dos cards de vendas reais — independente do
+ * filtro global do dashboard (ver comentário em cima do useQuery abaixo). */
+function FiltroVendasReais({
+  range,
+  onChange,
+}: {
+  range: SalesRange;
+  onChange: (range: SalesRange) => void;
+}) {
+  const ativo = range.inicio || range.fim;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-sm font-semibold text-foreground">Vendas reais do site</h2>
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5">
+        <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
+        <input
+          type="date"
+          value={range.inicio}
+          onChange={(e) => onChange({ ...range, inicio: e.target.value })}
+          className="h-7 bg-transparent text-sm text-foreground focus:outline-none"
+          aria-label="Data inicial"
+        />
+        <span className="text-muted-foreground">—</span>
+        <input
+          type="date"
+          value={range.fim}
+          onChange={(e) => onChange({ ...range, fim: e.target.value })}
+          className="h-7 bg-transparent text-sm text-foreground focus:outline-none"
+          aria-label="Data final"
+        />
+        {ativo && (
+          <button
+            onClick={() => onChange({ inicio: "", fim: "" })}
+            className="text-xs text-muted-foreground hover:text-foreground underline ml-1"
+          >
+            Limpar
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Vendas reais do checkout — o número do negócio, não o do anunciante.
+ *
+ * Renderiza independente da Meta (inclusive enquanto ela carrega ou se
+ * falhar): o valor destes cards é justamente não depender da atribuição.
+ */
+function CardsVendasReais({ v }: { v: VendasReais }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <KpiCard
+        title="Vendas totais (site)"
+        value={fmtInt(v.total)}
+        hint="todos os ingressos pagos"
+        icon={Ticket}
+        accent="mint"
+        series={v.porDia.map((d) => d.vendas)}
+      />
+      <KpiCard
+        title="Faturamento real"
+        value={fmtBRL(v.faturamento / 100)}
+        hint={`Ticket médio ${fmtBRL(v.total ? v.faturamento / 100 / v.total : 0)}`}
+        icon={Receipt}
+        accent="blue"
+      />
+      <KpiCard
+        title="Vendas que vieram do anúncio"
+        value={fmtInt(v.viaAnuncio)}
+        hint={DATA_INICIO_RASTREIO}
+        icon={MousePointerClick}
+        accent="lilac"
+      />
+      <KpiCard
+        title="Vendas orgânicas"
+        value={fmtInt(v.organico)}
+        hint={DATA_INICIO_RASTREIO}
+        icon={Users}
+        accent="yellow"
+      />
+    </div>
+  );
+}
+
 // Toda a página olha só para as campanhas de vendas: o funil de compra não
 // existe em alcance/engajamento, e somá-las diluiria custos e taxas.
 function Operacao() {
   const { data, isLoading, filters } = useDashboard();
+
+  // Período dos cards de vendas reais — próprio, não o filtro global do
+  // dashboard: por padrão mostra o total do evento inteiro, o denominador
+  // honesto contra o qual ler o que a Meta conseguiu atribuir. Vazio = tudo.
+  const [salesRange, setSalesRange] = useState<SalesRange>({ inicio: "", fim: "" });
+
+  const { data: vendasReais } = useQuery({
+    queryKey: ["vendas-reais", salesRange.inicio, salesRange.fim],
+    queryFn: () =>
+      loadVendasReais({
+        data: {
+          dataInicio: salesRange.inicio || undefined,
+          dataFim: salesRange.fim || undefined,
+        },
+      }),
+    staleTime: 5 * 60_000,
+  });
 
   const kpis = useMemo(
     () => (data ? kpisPorObjetivo(data.diarioObjetivo, filters, "vendas") : null),
@@ -44,7 +160,13 @@ function Operacao() {
   );
 
   if (isLoading || !data || !kpis) {
-    return <div className="h-96 rounded-2xl border border-border bg-card animate-pulse" />;
+    return (
+      <div className="space-y-6">
+        <FiltroVendasReais range={salesRange} onChange={setSalesRange} />
+        {vendasReais && <CardsVendasReais v={vendasReais} />}
+        <div className="h-96 rounded-2xl border border-border bg-card animate-pulse" />
+      </div>
+    );
   }
 
   const stages = [
@@ -70,6 +192,10 @@ function Operacao() {
 
   return (
     <div className="space-y-6">
+      {/* ---- Vendas reais do checkout (todas, não só as atribuídas) ---- */}
+      <FiltroVendasReais range={salesRange} onChange={setSalesRange} />
+      {vendasReais && <CardsVendasReais v={vendasReais} />}
+
       {/* Escopo dos dados desta página */}
       <p className="text-xs text-muted-foreground">
         Todos os números abaixo consideram <strong>apenas as campanhas de vendas</strong>{" "}

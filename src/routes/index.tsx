@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   Area,
   AreaChart,
@@ -20,16 +19,11 @@ import {
   MousePointerClick,
   Receipt,
   ShoppingCart,
-  Ticket,
   Users,
   UserPlus,
 } from "lucide-react";
 
 import { useDashboard } from "@/context/DashboardContext";
-import { loadVendasReais } from "@/services/sales";
-// Só o tipo: `import type` é apagado na compilação, então o módulo server-only
-// (e a credencial do banco) não entra no bundle do cliente.
-import type { VendasReais } from "@/services/sales-source.server";
 import { KpiCard } from "@/components/KpiCard";
 import { ChartCard } from "@/components/ChartCard";
 import { FunnelChart } from "@/components/FunnelChart";
@@ -84,73 +78,8 @@ function SkeletonGrid() {
   );
 }
 
-/**
- * Vendas reais do checkout — o número do negócio, não o do anunciante.
- *
- * Renderiza independente da Meta (inclusive enquanto ela carrega ou se
- * falhar): o valor destes cards é justamente não depender da atribuição.
- * `atribuidas` chega null quando os dados de anúncio ainda não vieram.
- */
-function CardsVendasReais({ v, atribuidas }: { v: VendasReais; atribuidas: number | null }) {
-  const rastreadas = v.viaAnuncio + v.organico;
-  return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <KpiCard
-        title="Vendas totais (site)"
-        value={fmtInt(v.total)}
-        hint={
-          atribuidas != null
-            ? `Meta atribui ${fmtInt(atribuidas)} · ${fmtInt(Math.max(0, v.total - atribuidas))} fora do relatório`
-            : "todos os ingressos pagos"
-        }
-        icon={Ticket}
-        accent="mint"
-        series={v.porDia.map((d) => d.vendas)}
-      />
-      <KpiCard
-        title="Faturamento real"
-        value={fmtBRL(v.faturamento / 100)}
-        hint={`Ticket médio ${fmtBRL(v.total ? v.faturamento / 100 / v.total : 0)}`}
-        icon={Receipt}
-        accent="blue"
-      />
-      <KpiCard
-        title="Vieram de anúncio"
-        value={fmtInt(v.viaAnuncio)}
-        hint={
-          rastreadas > 0
-            ? `${fmtPct((v.viaAnuncio / rastreadas) * 100)} das vendas rastreadas`
-            : "aguardando as primeiras vendas rastreadas"
-        }
-        icon={MousePointerClick}
-        accent="lilac"
-      />
-      <KpiCard
-        title="Orgânicas"
-        value={fmtInt(v.organico)}
-        hint={
-          v.semRastreio > 0
-            ? `+ ${fmtInt(v.semRastreio)} sem origem rastreada`
-            : "sem clique em anúncio"
-        }
-        icon={Users}
-        accent="yellow"
-      />
-    </div>
-  );
-}
-
 function VisaoGeral() {
   const { data, isLoading, isError, filters } = useDashboard();
-
-  // Vendas reais do checkout. Independe dos filtros de data e da fonte de
-  // anúncios: é o total do evento, o denominador honesto contra o qual ler o
-  // que a Meta conseguiu atribuir.
-  const { data: vendasReais } = useQuery({
-    queryKey: ["vendas-reais"],
-    queryFn: () => loadVendasReais(),
-    staleTime: 5 * 60_000,
-  });
 
   const filtered = useMemo(() => (data ? applyFilters(data, filters) : null), [data, filters]);
   const kpis = useMemo(
@@ -176,7 +105,6 @@ function VisaoGeral() {
   if (isError) {
     return (
       <div className="space-y-6">
-        {vendasReais && <CardsVendasReais v={vendasReais} atribuidas={null} />}
         <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
           Erro ao carregar os dados de anúncio. Tente atualizar.
         </div>
@@ -187,7 +115,6 @@ function VisaoGeral() {
   if (isLoading || !kpis || !kpisVendas || !filtered || !data) {
     return (
       <div className="space-y-6">
-        {vendasReais && <CardsVendasReais v={vendasReais} atribuidas={null} />}
         <SkeletonGrid />
         <div className="h-72 rounded-2xl bg-card border border-border animate-pulse" />
       </div>
@@ -253,11 +180,6 @@ function VisaoGeral() {
 
   return (
     <div className="space-y-6">
-      {/* ---- Vendas reais do checkout (todas, não só as atribuídas) ----
-          Fica acima da linha de KPIs de anúncio de propósito: é o número do
-          negócio. Os KPIs abaixo mostram só a parte que a Meta atribuiu. */}
-      {vendasReais && <CardsVendasReais v={vendasReais} atribuidas={kpis.compras ?? 0} />}
-
       {/* Linha de KPIs */}
       <div className="kpi-grid grid gap-4 grid-cols-2 md:grid-cols-4 xl:grid-cols-7">
         <KpiCard

@@ -41,9 +41,16 @@ export interface VendasReais {
 const EXCLUIR_NOME = ["%arthur%", "%sirino%", "%nicoly%"];
 const EXCLUIR_EMAIL = ["%@teste.com%"];
 
+export interface VendasReaisFiltro {
+  /** Início do período, formato YYYY-MM-DD. Omitido = sem limite inferior. */
+  dataInicio?: string;
+  /** Fim do período, formato YYYY-MM-DD. Omitido = sem limite superior. */
+  dataFim?: string;
+}
+
 /** Cache curto: o dashboard recarrega a cada navegação e o banco é externo. */
 const TTL_MS = 5 * 60 * 1_000;
-let cache: { data: VendasReais; at: number } | null = null;
+const cache = new Map<string, { data: VendasReais; at: number }>();
 let sql: ReturnType<typeof postgres> | null = null;
 
 function conexao() {
@@ -56,12 +63,26 @@ function conexao() {
   return sql;
 }
 
-export async function buildVendasReais(): Promise<VendasReais | null> {
+export async function buildVendasReais(
+  filtro: VendasReaisFiltro = {},
+): Promise<VendasReais | null> {
   if (!getSalesDatabaseUrl()) return null; // card desativado
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.data;
+
+  const { dataInicio, dataFim } = filtro;
+  const cacheKey = `${dataInicio ?? "-"}_${dataFim ?? "-"}`;
+  const cached = cache.get(cacheKey);
+  if (cached && Date.now() - cached.at < TTL_MS) return cached.data;
 
   try {
     const db = conexao();
+
+    // Filtro de período: comparado na data de pagamento em horário de Brasília,
+    // igual ao agrupamento diário abaixo. Sem intervalo, considera tudo.
+    const periodo =
+      dataInicio && dataFim
+        ? db`AND paid_at IS NOT NULL
+             AND DATE(paid_at AT TIME ZONE 'America/Sao_Paulo') BETWEEN ${dataInicio}::date AND ${dataFim}::date`
+        : db``;
 
     const [totais] = await db<
       {
@@ -82,6 +103,7 @@ export async function buildVendasReais(): Promise<VendasReais | null> {
       WHERE status = 'PAID'
         AND buyer_name  NOT ILIKE ALL(${EXCLUIR_NOME}::text[])
         AND buyer_email NOT ILIKE ALL(${EXCLUIR_EMAIL}::text[])
+        ${periodo}
     `;
 
     const dias = await db<{ dia: string; vendas: string }[]>`
@@ -91,6 +113,7 @@ export async function buildVendasReais(): Promise<VendasReais | null> {
       WHERE status = 'PAID' AND paid_at IS NOT NULL
         AND buyer_name  NOT ILIKE ALL(${EXCLUIR_NOME}::text[])
         AND buyer_email NOT ILIKE ALL(${EXCLUIR_EMAIL}::text[])
+        ${periodo}
       GROUP BY 1 ORDER BY 1
     `;
 
@@ -103,12 +126,12 @@ export async function buildVendasReais(): Promise<VendasReais | null> {
       porDia: dias.map((d) => ({ data: d.dia, vendas: Number(d.vendas) })),
     };
 
-    cache = { data, at: Date.now() };
+    cache.set(cacheKey, { data, at: Date.now() });
     return data;
   } catch (e) {
     // Banco fora do ar não pode derrubar o dashboard de anúncios: serve o
     // cache velho se houver, senão omite o card.
     console.error("[vendas] falha ao ler o banco de vendas:", (e as Error).message);
-    return cache?.data ?? null;
+    return cache.get(cacheKey)?.data ?? null;
   }
 }
