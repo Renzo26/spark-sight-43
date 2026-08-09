@@ -172,6 +172,36 @@ async function fetchAllPages(firstUrl: string): Promise<InsightRow[]> {
   return rows;
 }
 
+/**
+ * Fatia o período em janelas MENSAIS.
+ *
+ * Por que: `/insights` com level=ad e time_increment=1 devolve uma linha por
+ * anúncio por dia. Com a conta em ~370 anúncios, pedir vários meses de uma vez
+ * estoura o limite do Meta e a resposta vem com o erro 1 ("Please reduce the
+ * amount of data you're asking for") — que o `fetchPage` trata como transitório
+ * e reenvia 5 vezes, gastando ~2,5 min antes de desistir e deixar o dashboard
+ * em branco. Diminuir o `limit` NÃO resolve: o limite é do intervalo pedido,
+ * não do tamanho da página (medido em 09/08/2026 — falha com limit de 25 a 500,
+ * passa com o período recortado).
+ *
+ * Meses sem veiculação voltam vazios e rápido, então o custo é baixo.
+ */
+function janelasMensais(since: string, until: string): { since: string; until: string }[] {
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const fim = new Date(`${until}T00:00:00Z`);
+  const janelas: { since: string; until: string }[] = [];
+
+  let ini = new Date(`${since}T00:00:00Z`);
+  while (ini <= fim) {
+    // último dia do mês de `ini` (dia 0 do mês seguinte)
+    const ultimoDoMes = new Date(Date.UTC(ini.getUTCFullYear(), ini.getUTCMonth() + 1, 0));
+    const ate = ultimoDoMes > fim ? fim : ultimoDoMes;
+    janelas.push({ since: iso(ini), until: iso(ate) });
+    ini = new Date(Date.UTC(ate.getUTCFullYear(), ate.getUTCMonth(), ate.getUTCDate() + 1));
+  }
+  return janelas;
+}
+
 /** Converte uma linha de insight (nível anúncio, 1 dia) em NormRow. */
 function toNormRow(r: InsightRow, thumbs: Map<string, string>): NormRow {
   const adId = r.ad_id?.trim();
@@ -372,21 +402,38 @@ async function fetchAndBuild(): Promise<SheetsData> {
   const { accessToken, adAccountId, apiVersion, since } = getMetaConfig();
 
   const until = new Date().toISOString().slice(0, 10);
-  const params = new URLSearchParams({
-    level: "ad",
-    time_increment: "1",
-    time_range: JSON.stringify({ since, until }),
-    fields: FIELDS,
-    limit: "500",
-    access_token: accessToken,
-  });
 
-  const url = `https://graph.facebook.com/${apiVersion}/act_${adAccountId}/insights?${params}`;
+  // Uma requisição por MÊS (ver janelasMensais): o período inteiro de uma vez
+  // estoura o limite do Meta e derruba a carga.
+  const buscarInsights = async (): Promise<InsightRow[]> => {
+    const todas: InsightRow[] = [];
+    const janelas = janelasMensais(since, until);
+    // Só espera depois de uma janela que trouxe dados: mês sem veiculação
+    // devolve vazio na hora e não pesa no limite do Meta. Com `since` no início
+    // do ano isso economiza vários segundos de espera à toa.
+    let ultimaTeveDados = false;
+    for (const janela of janelas) {
+      if (ultimaTeveDados) await sleep(PAGE_DELAY_MS);
+      const params = new URLSearchParams({
+        level: "ad",
+        time_increment: "1",
+        time_range: JSON.stringify(janela),
+        fields: FIELDS,
+        limit: "500",
+        access_token: accessToken,
+      });
+      const url = `https://graph.facebook.com/${apiVersion}/act_${adAccountId}/insights?${params}`;
+      const linhas = await fetchAllPages(url);
+      todas.push(...linhas);
+      ultimaTeveDados = linhas.length > 0;
+    }
+    return todas;
+  };
 
   // Insights e imagens dos criativos são independentes — em série a carga
   // inicial somava os dois tempos. Em paralelo custa o maior dos dois.
   const [rows, thumbs] = await Promise.all([
-    fetchAllPages(url),
+    buscarInsights(),
     fetchThumbnails(apiVersion, adAccountId, accessToken),
   ]);
 

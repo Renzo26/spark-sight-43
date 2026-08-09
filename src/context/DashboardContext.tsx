@@ -38,6 +38,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     queryKey: ["sheets-data"],
     queryFn: () => loadSheetsData(),
     staleTime: 60_000,
+    // A busca no servidor já tem retry próprio com backoff. Sem este limite, o
+    // padrão do React Query (3 tentativas) multiplica por 4 o tempo de uma
+    // falha — foi o que deixou o dashboard "carregando" por minutos quando a
+    // consulta de insights começou a falhar.
+    retry: 1,
   });
 
   const refetch = async (): Promise<boolean> => {
