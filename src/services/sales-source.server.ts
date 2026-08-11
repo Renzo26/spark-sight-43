@@ -37,9 +37,22 @@ export interface VendasReais {
   porDia: VendasDia[];
 }
 
-/** Compradores de teste da própria equipe — nunca entram na contagem. */
-const EXCLUIR_NOME = ["%arthur%", "%sirino%", "%nicoly%"];
-const EXCLUIR_EMAIL = ["%@teste.com%"];
+/** Compradores de teste da própria equipe — nunca entram na contagem.
+ *
+ * Por e-mail EXATO, não por nome: `%arthur%` derrubaria silenciosamente um
+ * comprador real chamado Arthur, e o erro só apareceria como faturamento
+ * faltando. Esta lista é a mesma do dashboard do dev (`backend/scripts/
+ * dashboard.py`, no repo WNBF) — os dois precisam bater. */
+const EXCLUIR_EMAIL = [
+  "arthur.renzospider@gmail.com",
+  "arthur.renzo@icloud.com",
+  "nicolydepaula@hotmail.com",
+  "contatosguilhermes@gmail.com",
+  "guibr59@gmail.com",
+  "wnbfbrasil@gmail.com",
+  "joao@teste.com",
+  "maria@teste.com",
+];
 
 export interface VendasReaisFiltro {
   /** Início do período, formato YYYY-MM-DD. Omitido = sem limite inferior. */
@@ -101,8 +114,10 @@ export async function buildVendasReais(
         COUNT(*) FILTER (WHERE client_user_agent IS NULL)           AS sem_rastreio
       FROM orders
       WHERE status = 'PAID'
-        AND buyer_name  NOT ILIKE ALL(${EXCLUIR_NOME}::text[])
-        AND buyer_email NOT ILIKE ALL(${EXCLUIR_EMAIL}::text[])
+        -- venda real tem cobrança no Asaas; pedido de simulação não tem
+        AND asaas_payment_id IS NOT NULL
+        AND lower(buyer_email) <> ALL(${EXCLUIR_EMAIL}::text[])
+        AND buyer_email NOT ILIKE '%@teste.com'
         ${periodo}
     `;
 
@@ -111,8 +126,9 @@ export async function buildVendasReais(
              COUNT(*) AS vendas
       FROM orders
       WHERE status = 'PAID' AND paid_at IS NOT NULL
-        AND buyer_name  NOT ILIKE ALL(${EXCLUIR_NOME}::text[])
-        AND buyer_email NOT ILIKE ALL(${EXCLUIR_EMAIL}::text[])
+        AND asaas_payment_id IS NOT NULL
+        AND lower(buyer_email) <> ALL(${EXCLUIR_EMAIL}::text[])
+        AND buyer_email NOT ILIKE '%@teste.com'
         ${periodo}
       GROUP BY 1 ORDER BY 1
     `;
