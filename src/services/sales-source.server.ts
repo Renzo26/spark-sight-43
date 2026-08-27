@@ -22,6 +22,16 @@ export interface VendasDia {
   vendas: number;
 }
 
+export interface VendasIngresso {
+  /** `dia-1` | `dia-2` | `passaporte-2-dias` — mesma chave usada no catálogo. */
+  slug: string;
+  /** Nome exibido, como gravado no pedido. */
+  nome: string;
+  qtd: number;
+  /** Faturamento bruto em CENTAVOS. */
+  valor: number;
+}
+
 export interface VendasReais {
   /** Total de ingressos pagos (exclui os pedidos de teste da equipe). */
   total: number;
@@ -35,6 +45,8 @@ export interface VendasReais {
   semRastreio: number;
   /** Série diária para o sparkline. */
   porDia: VendasDia[];
+  /** Quebra por tipo de ingresso — o lado "LP" do comparativo com a uTicket. */
+  porIngresso: VendasIngresso[];
 }
 
 /** Compradores de teste da própria equipe — nunca entram na contagem.
@@ -133,6 +145,24 @@ export async function buildVendasReais(
       GROUP BY 1 ORDER BY 1
     `;
 
+    // Quebra por tipo de ingresso. Agrupa pelo slug (estável) e pega o nome
+    // pelo MAX — o nome é snapshot do momento da compra e pode ter variado.
+    const ingressos = await db<
+      { slug: string; nome: string; qtd: string; valor: string }[]
+    >`
+      SELECT ticket_slug              AS slug,
+             MAX(ticket_name)         AS nome,
+             COUNT(*)                 AS qtd,
+             COALESCE(SUM(total_amount), 0) AS valor
+      FROM orders
+      WHERE status = 'PAID'
+        AND asaas_payment_id IS NOT NULL
+        AND lower(buyer_email) <> ALL(${EXCLUIR_EMAIL}::text[])
+        AND buyer_email NOT ILIKE '%@teste.com'
+        ${periodo}
+      GROUP BY ticket_slug
+    `;
+
     const data: VendasReais = {
       total: Number(totais.total),
       faturamento: Number(totais.faturamento),
@@ -140,6 +170,12 @@ export async function buildVendasReais(
       organico: Number(totais.organico),
       semRastreio: Number(totais.sem_rastreio),
       porDia: dias.map((d) => ({ data: d.dia, vendas: Number(d.vendas) })),
+      porIngresso: ingressos.map((i) => ({
+        slug: i.slug,
+        nome: i.nome,
+        qtd: Number(i.qtd),
+        valor: Number(i.valor),
+      })),
     };
 
     cache.set(cacheKey, { data, at: Date.now() });

@@ -21,6 +21,7 @@ import type { VendasReais } from "@/services/sales-source.server";
 import { ChartCard } from "@/components/ChartCard";
 import { FunnelChart } from "@/components/FunnelChart";
 import { KpiCard } from "@/components/KpiCard";
+import { VendasPorIngresso } from "@/components/VendasPorIngresso";
 import { fmtBRL, fmtInt, fmtPct, kpisPorObjetivo, seriePorObjetivo } from "@/utils/metrics";
 
 export const Route = createFileRoute("/operacao")({
@@ -164,6 +165,13 @@ function Operacao() {
       <div className="space-y-6">
         <FiltroVendasReais range={salesRange} onChange={setSalesRange} />
         {vendasReais && <CardsVendasReais v={vendasReais} />}
+        {vendasReais && (
+          <VendasPorIngresso
+            porIngresso={vendasReais.porIngresso}
+            dataInicio={salesRange.inicio || undefined}
+            dataFim={salesRange.fim || undefined}
+          />
+        )}
         <div className="h-96 rounded-2xl border border-border bg-card animate-pulse" />
       </div>
     );
@@ -195,6 +203,15 @@ function Operacao() {
       {/* ---- Vendas reais do checkout (todas, não só as atribuídas) ---- */}
       <FiltroVendasReais range={salesRange} onChange={setSalesRange} />
       {vendasReais && <CardsVendasReais v={vendasReais} />}
+
+      {/* Quebra por ingresso, separando as duas plataformas de venda */}
+      {vendasReais && (
+        <VendasPorIngresso
+          porIngresso={vendasReais.porIngresso}
+          dataInicio={salesRange.inicio || undefined}
+          dataFim={salesRange.fim || undefined}
+        />
+      )}
 
       {/* Escopo dos dados desta página */}
       <p className="text-xs text-muted-foreground">
